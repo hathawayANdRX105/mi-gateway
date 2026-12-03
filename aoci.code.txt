@@ -100,7 +100,7 @@ control_wire.zig[CG5L]: F:控制面目录的线上形状：管理面写出，独
 env.zig[FC5S]: F:读取 gateway 主机环境变量并生成进程配置 | R:code:src/host/runtime.zig | A:Config,load,Command | S:环境变量是主机配置的唯一来源；空值回落到字段默认值
 http.zig[MN5T]: F:把 gateway 请求与响应投影到 mi-http 的通用 HTTP 传输 | R:code:src/assembly/root.zig | A:GatewayHandler,handleGateway | S:响应体所有权在投影后交给传输层；流式转换只保留这一份实现
 root.zig[CG5T]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
-runtime.zig[EG6M]: F:Loads the catalog and assembles the gateway from process config and storage | R:code:src/host/env.zig,code:src/db/storage.zig | A:assemble,loadAndReport | S:Catalog failure fails startup; direct DB access is transitional
+runtime.zig[EG6M]: F:进程生命周期：控制客户端、目录快照代际、结算队列与周期重载，并提供 assemble 与 check | R:code:src/host/env.zig,code:src/host/control_client.zig | A:Runtime,assemble,check | S:本仓无数据库；初次目录读取失败即中止启动，不静默服务空目录
 
 ===/<repository>/src/metering/===
 calibration.zig[CG5L]: F:校准日志 —— 估算 vs 上游上报 prompt token 的样本。 | R:- | A:install,global | S:Authoritative behavior is in src/metering/calibration.zig; keep call sites aligned with it.
