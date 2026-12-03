@@ -1,0 +1,54 @@
+name: ci
+
+# Gate on every PR push: build the data-plane binary, run all unit tests,
+# check fmt. No engine matrix and no PostgreSQL — the data plane is DB-less.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pin the exact toolchain: 0.17.x moves fast and mi-http's httpx pin tracks it.
+      - uses: mlugg/setup-zig@v2.2.1
+        with:
+          version: 0.17.1
+
+      - name: Cache zig
+        uses: actions/cache@v4
+        with:
+          path: |
+            .zig-cache
+            zig-pkg
+          key: zig-0.17.1-gateway-${{ hashFiles('build.zig.zon') }}
+          restore-keys: zig-0.17.1-gateway-
+
+      - name: Build
+        run: zig build -Doptimize=ReleaseSafe
+
+      - name: Unit tests
+        run: zig build test
+
+      - name: Route scope smoke (no listener, no control plane)
+        run: ./zig-out/bin/mi-gateway routes
+
+  fmt:
+    name: zig fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2.2.1
+        with:
+          version: 0.17.1
+      - name: Check formatting
+        run: zig fmt --check src tests build.zig

@@ -1,0 +1,77 @@
+//! 阶段接口、三态结果以及完整的阶段错误表。
+
+const gateway_core = @import("gateway_core");
+const ctx = @import("ctx.zig");
+
+pub const UpstreamError = union(enum) {
+    timeout,
+    connect: []const u8,
+    status: struct { code: u16, body_preview: []const u8 },
+    ssrf,
+    body: []const u8,
+};
+
+pub const StageError = union(enum) {
+    unauthenticated: []const u8,
+    quota_exhausted: struct { remaining: i64, required: i64 },
+    forbidden: []const u8,
+    no_route: struct { group: []const u8, model: []const u8 },
+    unavailable: struct { group: []const u8, model: []const u8, retry_after_ms: u64 },
+    rate_limited,
+    not_ready,
+    payload_too_large,
+    upstream: UpstreamError,
+    normalized: gateway_core.NormalizedError,
+    internal: []const u8,
+};
+
+pub const StageOutcome = union(enum) {
+    proceed,
+    short_circuit: ctx.Response,
+    stream: ctx.PipeStream,
+};
+
+/// 保留载荷的 Rust `Result<StageOutcome, StageError>` 对应物。内存分配和 I/O
+/// 失败仍由 Zig 错误联合承载；领域拒绝仍作为数据返回。
+pub const StageRunOutcome = union(enum) {
+    outcome: StageOutcome,
+    failure: StageError,
+};
+
+fn StageImpl(comptime T: type) type {
+    return struct {
+        fn name(context: *anyopaque) []const u8 {
+            const self: *T = @ptrCast(@alignCast(context));
+            return self.name();
+        }
+        fn handle(context: *anyopaque, request: *ctx.RequestCtx) anyerror!StageRunOutcome {
+            const self: *T = @ptrCast(@alignCast(context));
+            return self.handle(request);
+        }
+    };
+}
+
+/// 类型擦除的同步阶段。每个工作线程处理一个阻塞连接，
+/// 因此 Rust 异步 trait 变为直接的 vtable 调用，阶段顺序与背压语义保持不变。
+pub const Stage = struct {
+    context: *anyopaque,
+    vtable: *const Vtable,
+
+    pub const Vtable = struct {
+        name: *const fn (context: *anyopaque) []const u8,
+        handle: *const fn (context: *anyopaque, request: *ctx.RequestCtx) anyerror!StageRunOutcome,
+    };
+
+    pub fn name(self: Stage) []const u8 {
+        return self.vtable.name(self.context);
+    }
+
+    pub fn handle(self: Stage, request: *ctx.RequestCtx) anyerror!StageRunOutcome {
+        return self.vtable.handle(self.context, request);
+    }
+
+    pub fn from(comptime T: type, instance: *T) Stage {
+        const Impl = StageImpl(T);
+        return .{ .context = instance, .vtable = &.{ .name = Impl.name, .handle = Impl.handle } };
+    }
+};

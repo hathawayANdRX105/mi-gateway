@@ -1,0 +1,25 @@
+.{
+    // mi-gateway —— 独立 LLM 中继数据面（无数据库）。
+    // 只通过 HTTP 控制契约连接管理面。
+    .name = .mi_gateway,
+    .version = "0.1.0",
+    // 全新仓库身份。
+    .fingerprint = 0x32c73322aeaee88b, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // mi-http —— 通用 HTTP/1.1 + h2c 服务库；httpx pin 由该库持有。
+        // 锁在 mi-http commit 23a0da4；升级 = 改 hash 并跑两仓测试。
+        .mi_http = .{
+            .url = "https://github.com/hathawayANdRX105/mi-http/archive/23a0da4.tar.gz",
+            .hash = "mi_http-0.1.0-0ymzD8OuAACyY7NkBXI_Eo27LTHfQc5GxdVDhYSL6jnf",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+        "README.md",
+        "AGENTS.md",
+    },
+}

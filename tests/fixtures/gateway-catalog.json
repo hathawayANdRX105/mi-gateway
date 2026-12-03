@@ -1,0 +1,103 @@
+{
+  "channels": [
+    {
+      "meta": {
+        "key": "ch-demo-001",
+        "schemaVersion": 1,
+        "logicalVersion": 1,
+        "origin": "center",
+        "updatedAt": "2026-12-01T00:00:00Z"
+      },
+      "name": "demo-channel",
+      "providerType": "openai",
+      "baseUrl": "https://upstream.example.com/v1",
+      "keys": [
+        { "index": 0, "secret": "sk-demo-fake-not-a-real-key", "rpmLimit": 60 }
+      ],
+      "maxConcurrency": 8,
+      "status": 1,
+      "groups": ["demo-group"],
+      "settings": {
+        "priority": 0,
+        "context_window": 0,
+        "fallback": false,
+        "tpm_limit": 0,
+        "headers": {},
+        "fallback_key_index": null
+      }
+    }
+  ],
+  "units": [
+    {
+      "meta": {
+        "key": "ch-demo-001",
+        "schemaVersion": 1,
+        "logicalVersion": 1,
+        "origin": "center",
+        "updatedAt": "2026-12-01T00:00:00Z"
+      },
+      "group": "demo-group",
+      "publicModel": "gpt-4o-mini",
+      "channelKey": "ch-demo-001",
+      "keyIndex": 0,
+      "upstreamModel": "gpt-4o-mini",
+      "weight": 1,
+      "status": 1
+    }
+  ],
+  "groups": [
+    { "name": "demo-group", "enabled": true, "multiplier": 1.5, "allowedModels": [] }
+  ],
+  "users": [
+    {
+      "meta": {
+        "key": "user-demo-001",
+        "schemaVersion": 1,
+        "logicalVersion": 1,
+        "origin": "center",
+        "updatedAt": "2026-12-01T00:00:00Z"
+      },
+      "username": "demo",
+      "displayName": "Demo",
+      "email": "demo@example.com",
+      "quota": 1000000,
+      "usedQuota": 0,
+      "requestCount": 0,
+      "group": "demo-group",
+      "status": 1,
+      "role": 1,
+      "createdAt": "2026-12-01T00:00:00Z"
+    }
+  ],
+  "tokens": [
+    {
+      "hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "record": {
+        "meta": {
+          "key": "tok-demo-001",
+          "schemaVersion": 1,
+          "logicalVersion": 1,
+          "origin": "center",
+          "updatedAt": "2026-12-01T00:00:00Z"
+        },
+        "userKey": "user-demo-001",
+        "name": "demo-token",
+        "keyHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "keyPreview": "sk-dem****0001",
+        "group": "demo-group",
+        "quota": 0,
+        "unlimitedQuota": true,
+        "usedQuota": 0,
+        "expiresAt": null,
+        "status": 1
+      },
+      "allowedModels": null
+    }
+  ],
+  "quotas": [
+    { "tokenKey": "tok-demo-001", "remaining": 999999 }
+  ],
+  "prices": [
+    { "model": "gpt-4o-mini", "group": "demo-group", "input_per_m": 250000.0, "output_per_m": 500000.0, "cache_per_m": 125000.0 }
+  ]
+}

@@ -1,0 +1,148 @@
+#AOCI-CODE-VOLUME: 1
+
+===/<repository>/===
+.gitattributes[FV3T]: F:Normalizes repository text line endings so AOCI byte baselines stay identical across platforms | R:- | A:- | S:autocrlf rewrites would mark the whole tree stale
+AGENTS.md[SG6S]: F:规定数据面边界、mi-http 依赖、包名与验证命令，并承载 AOCI 认知维护规则 | R:code:aoci.txt,code:aoci.meta.txt,code:aoci.code.txt,code:README.md | A:- | S:aoci:begin 至 aoci:end 区块由工具维护，不得手编；本仓不得复制 HTTP 传输实现
+build.zig[XV9M]: F:编码 13 个 gateway 模块的 import 图，消费 mi-http 的 http_serve，并定义 mi-gateway 可执行文件与测试步骤 | R:code:src/main.zig,code:src/host/root.zig,code:build.zig.zon | A:run,test | S:imports 是层间命名的唯一途径；http_serve 来自 mi-http，本仓无 src/http；数据面不得导入管理面代码
+build.zig.zon[XV7T]: F:声明 mi_gateway 包身份、Zig 0.17.1 与 mi-http 公开 url+hash 依赖 | R:code:build.zig | A:- | S:mi-http 锁在 commit 23a0da4，hash 在 build.zig.zon；httpx pin 由 mi-http 持有
+justfile[XV6T]: F:定义 build、release、test、run、check、routes 与 fmt 日常命令 | R:code:build.zig | A:build,test,run,check,routes | S:无引擎开关与 PostgreSQL；数据面不连接数据库
+.gitignore[FV4T]: F:Excludes zig build output, dependency cache and OS files from version control | R:- | A:- | S:zig-out, .zig-cache and zig-pkg stay untracked; they are regenerable from build.zig.zon
+README.md[SG7T]: F:说明 mi-gateway 定位、构建、运行、控制契约、路由范围与契约漂移检测 | R:code:build.zig,code:build.zig.zon,code:tests/catalog_wire_contract.zig | A:- | S:HTTP 传输由 mi-http 提供；控制端点使用 GATEWAY_CONTROL_TOKEN 与 X-Gateway-Control-Token
+
+===/<repository>/.github/workflows/===
+ci.yml[OV7T]: F:定义独立数据面的构建、单测、路由冒烟与 fmt 门禁 | R:code:build.zig,code:build.zig.zon | A:build-test,fmt | S:无引擎矩阵与 PostgreSQL；path dep 阶段需要兄弟 mi-http，切 url+hash 后 GitHub CI 才能独立运行
+
+===/<repository>/src/===
+main.zig[EG6T]: F:数据面进程入口：加载配置、拉取控制面目录、装配 runtime、起周期重载并绑定 listener | R:code:src/host/root.zig,code:build.zig | A:main | S:初次目录读取失败会阻止启动，避免空目录网关静默服务；check 复用同一目录读取路径但不装配网络出口
+
+===/<repository>/src/assembly/===
+builder.zig[CG5M]: F:链装配：先选择预设，再进行组合。 | R:- | A:- | S:Authoritative behavior is in src/assembly/builder.zig; keep call sites aligned with it.
+config.zig[CG5S]: F:装配配置：启动值、注入组件、运行时旋钮。 | R:- | A:- | S:Authoritative behavior is in src/assembly/config.zig; keep call sites aligned with it.
+plane.zig[CG5T]: F:交给组合根的已装配数据面。 | R:- | A:- | S:Authoritative behavior is in src/assembly/plane.zig; keep call sites aligned with it.
+preset.zig[CG5S]: F:预设准入链 —— `Shape` 与每种形态挂载的门禁。 | R:- | A:buildGateChain | S:Authoritative behavior is in src/assembly/preset.zig; keep call sites aligned with it.
+root.zig[CG5S]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
+
+===/<repository>/src/cache/===
+response.zig[CG5L]: F:响应缓存：完全相同的非流式请求直接重放此前的上游答复。 | R:- | A:responseKey,responseKeyVersioned | S:Authoritative behavior is in src/cache/response.zig; keep call sites aligned with it.
+root.zig[CG5T]: F:`gateway-cache` —— 网关数据面的缓存基础设施 | R:- | A:- | S:Authoritative behavior is in src/cache/root.zig; keep call sites aligned with it.
+ttl.zig[CG5L]: F:所有网关缓存共用的有界存储原语。 | R:- | A:TtlCache | S:Authoritative behavior is in src/cache/ttl.zig; keep call sites aligned with it.
+
+===/<repository>/src/core/===
+dispatch.zig[CG5M]: F:派发词汇，管理面与派发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/dispatch.zig; keep call sites aligned with it.
+egress.zig[CG5T]: F:出站超时词汇，管理面与转发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/egress.zig; keep call sites aligned with it.
+error.zig[CG5M]: F:# error — 跨面共享的错误码表 | R:- | A:typeNameForStatus,classifyHttpStatus | S:Authoritative behavior is in src/core/error.zig; keep call sites aligned with it.
+failure_scope.zig[CG5S]: F:P1-B 渠道相关性分类：401/403（凭据）与 404（本渠道缺该模型）换渠道可能成功 | R:- | A:classifyChannelScope,isContextOverflow | S:Authoritative behavior is in src/core/failure_scope.zig; keep call sites aligned with it.
+gate.zig[CG5L]: F:Gate 快照词汇，管理面与准入闸门共享。 | R:- | A:estimateMaxOutputCost,SharedSnapshot | S:Authoritative behavior is in src/core/gate.zig; keep call sites aligned with it.
+health.zig[CG5M]: F:健康词汇，管理面与派发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/health.zig; keep call sites aligned with it.
+metering.zig[CG5M]: F:`metering` —— 管理面与计量引擎共享的结算词汇。 | R:- | A:- | S:Authoritative behavior is in src/core/metering.zig; keep call sites aligned with it.
+protocol.zig[CG5M]: F:入站协议词汇：客户端面协议种类，以及请求路径 → 识别出的 URL 形状。 | R:- | A:- | S:Authoritative behavior is in src/core/protocol.zig; keep call sites aligned with it.
+records.zig[CG5L]: F:# records — 数据面领域词汇 | R:- | A:ParseOutcome,failOutcome,deinitValue,dupeValue | S:Authoritative behavior is in src/core/records.zig; keep call sites aligned with it.
+root.zig[CG5S]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
+
+===/<repository>/src/core/proxy/===
+node.zig[CG5L]: F:`node` —— `ProxyNode`：一个解析后的代理节点 | R:- | A:percentDecode | S:Authoritative behavior is in src/core/proxy/node.zig; keep call sites aligned with it.
+pool.zig[CG5S]: F:`pool` —— 已安装的节点集合，以及管理面对运行中池的端口。 | R:- | A:- | S:Authoritative behavior is in src/core/proxy/pool.zig; keep call sites aligned with it.
+sharelink.zig[CG5L]: F:`sharelink` —— 分享链接方言解析器 | R:- | A:parseShareLink,parseShareLinks,maskLink | S:Authoritative behavior is in src/core/proxy/sharelink.zig; keep call sites aligned with it.
+
+===/<repository>/src/core/records/===
+channel.zig[CG5L]: F:渠道记录 —— 上游渠道、渠道级设置与凭据。 | R:- | A:- | S:Authoritative behavior is in src/core/records/channel.zig; keep call sites aligned with it.
+identity.zig[CG5M]: F:身份记录 —— 用户与 API token。 | R:- | A:- | S:Authoritative behavior is in src/core/records/identity.zig; keep call sites aligned with it.
+routing.zig[CG5M]: F:路由记录 —— 用户组与派发单元。 | R:- | A:- | S:Authoritative behavior is in src/core/records/routing.zig; keep call sites aligned with it.
+usage.zig[CG5M]: F:用量记录 —— 数据面交给消费方的计量事件。 | R:- | A:- | S:Authoritative behavior is in src/core/records/usage.zig; keep call sites aligned with it.
+
+===/<repository>/src/dispatch/===
+candidate.zig[CG5M]: F:候选解析：将一个路由单元与其渠道组合成转发层所需的完整目标， | R:- | A:resolveCandidate | S:Authoritative behavior is in src/dispatch/candidate.zig; keep call sites aligned with it.
+dispatcher.zig[CG5L]: F:目录驱动的调度：支持回退单元、上下文容量适配、优先级分层、 | R:- | A:candidatesFromSnapshot | S:Authoritative behavior is in src/dispatch/dispatcher.zig; keep call sites aligned with it.
+health.zig[CG5L]: F:健康词汇，管理面与派发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/health.zig; keep call sites aligned with it.
+latency_digest.zig[CG5M]: F:窗口化 t-digest 延迟信号表 —— 给 P2C 的决策层提供 p50/p95 之外的分布视图。 | R:- | A:- | S:Authoritative behavior is in src/dispatch/latency_digest.zig; keep call sites aligned with it.
+ratelimit.zig[CG5L]: F:纯内存滑动窗口限流 —— 按单元（`RouteUnit`）的请求速率保护。 | R:- | A:- | S:Authoritative behavior is in src/dispatch/ratelimit.zig; keep call sites aligned with it.
+retry.zig[CG5L]: F:故障转移状态与完整的 select→attempt→report→exclude 重试循环。 | R:- | A:runRetryLoop | S:Authoritative behavior is in src/dispatch/retry.zig; keep call sites aligned with it.
+root.zig[CG5S]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
+selector.zig[CG5L]: F:P2C 与加权随机选择器：支持先验采样、后验比较、 | R:- | A:clampStickyBoost | S:Authoritative behavior is in src/dispatch/selector.zig; keep call sites aligned with it.
+stage.zig[CG5L]: F:DispatchStage：粘性查询、上下文容量估算、候选选择， | R:- | A:- | S:Authoritative behavior is in src/dispatch/stage.zig; keep call sites aligned with it.
+sticky.zig[CG5L]: F:`sticky` —— 前缀缓存粘性绑定表。 | R:- | A:- | S:Authoritative behavior is in src/dispatch/sticky.zig; keep call sites aligned with it.
+tdigest.zig[CG5M]: F:t-digest：流式分位数估计（Dunning & Ertl， | R:- | A:- | S:Authoritative behavior is in src/dispatch/tdigest.zig; keep call sites aligned with it.
+token_budget.zig[CG5M]: F:每渠道在飞 token 记账 + 分钟级 token 滑动窗口 —— P2C 负载因子的 token 侧信号源。 | R:- | A:- | S:Authoritative behavior is in src/dispatch/token_budget.zig; keep call sites aligned with it.
+
+===/<repository>/src/dispatch/health/===
+cooldown.zig[CG5S]: F:冷却阶梯与空闲退火 —— `health` 父模块的 cooldown 子模块（第 4 步拆出，逻辑逐字 | R:- | A:cooldownDurationMs,throttleCooldownDurationMs,startCooldown,finishCooldown | S:Authoritative behavior is in src/dispatch/health/cooldown.zig; keep call sites aligned with it.
+outcome.zig[CG5S]: F:结果分类与记账 —— `health` 父模块的 outcome 子模块（第 4 步拆出；逻辑不变）。 | R:- | A:applyOutcome,classify,classifyChannelOutcome | S:Authoritative behavior is in src/dispatch/health/outcome.zig; keep call sites aligned with it.
+
+===/<repository>/src/forward/===
+adapter.zig[CG5M]: F:上游寻址、提供商认证、通道请求头策略以及客户端请求头过滤。 | R:- | A:buildUrl,extraHeadersFromSettings,freeHeaders,prepare | S:Authoritative behavior is in src/forward/adapter.zig; keep call sites aligned with it.
+egress.zig[CG5M]: F:出站超时词汇，管理面与转发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/egress.zig; keep call sites aligned with it.
+pipeline.zig[CG5L]: F:Single-attempt upstream forwarding: prepare, translate, execute, and shape the response. | R:- | A:mergeHeaders,forwardOnce | S:Authoritative behavior is in src/forward/pipeline.zig; keep call sites aligned with it.
+root.zig[CG5T]: F:`gateway-forward` —— 上游 I/O 编排、协议转发、重试、流式处理与结算。 | R:- | A:- | S:Authoritative behavior is in src/forward/root.zig; keep call sites aligned with it.
+stage.zig[CG5M]: F:DispatchStage：粘性查询、上下文容量估算、候选选择， | R:- | A:- | S:Authoritative behavior is in src/dispatch/stage.zig; keep call sites aligned with it.
+stage_attempt.zig[CG5S]: F:一次请求的重试尝试状态：渠道许可、token 预占、上游响应与失败分类。 | R:- | A:- | S:Authoritative behavior is in src/forward/stage_attempt.zig; keep call sites aligned with it.
+stage_stream.zig[CG5S]: F:胜出上游响应流的生命周期：SSE 扫描、token 实测、许可释放与连接关闭。 | R:- | A:- | S:Authoritative behavior is in src/forward/stage_stream.zig; keep call sites aligned with it.
+status.zig[CG5M]: F:上游状态分类，以及 RFC 9110 的 Retry-After 解析。 | R:- | A:classifyUpstreamFailure,parseRetryAfterMs | S:Authoritative behavior is in src/forward/status.zig; keep call sites aligned with it.
+stream.zig[CG5S]: F:双向 SSE 管道转发、token 计数、取消以及终止结算事件的构造。 | R:- | A:pipeChunk,finish,abortableStream,bodyWantsStream | S:Authoritative behavior is in src/forward/stream.zig; keep call sites aligned with it.
+stream_resilience.zig[CG5M]: F:SSE 流韧性：在首个下游字节之前透明缓冲，窗口到期后进行非破坏性的实时转发。 | R:- | A:hasCompletionEvidence,pipeResilient,drainWindowChunks | S:Authoritative behavior is in src/forward/stream_resilience.zig; keep call sites aligned with it.
+
+===/<repository>/src/gate/===
+auth.zig[CG5M]: F:`auth` — 闸门 1：token 抽取 + 哈希查询 + `auth_version` 检查。 | R:- | A:extractKey,sha256 | S:Authoritative behavior is in src/gate/auth.zig; keep call sites aligned with it.
+chain.zig[CG5L]: F:`chain` — `GateChain`：把多个闸门串成一个 stage。 | R:- | A:- | S:Authoritative behavior is in src/gate/chain.zig; keep call sites aligned with it.
+concurrency.zig[CG5L]: F:`concurrency` — 闸门 7：派发后的并发槽（每通道一个信号量）。 | R:- | A:- | S:Authoritative behavior is in src/gate/concurrency.zig; keep call sites aligned with it.
+error.zig[CG5M]: F:# error — 跨面共享的错误码表 | R:- | A:typeNameForStatus,classifyHttpStatus | S:Authoritative behavior is in src/core/error.zig; keep call sites aligned with it.
+graylist.zig[CG5M]: F:`graylist` — 闸门 6：连续失败封禁（暴力破解防护）。 | R:- | A:- | S:Authoritative behavior is in src/gate/graylist.zig; keep call sites aligned with it.
+model.zig[CG5L]: F:`model` — 闸门 5：模型白名单（`token.allowed_models`）+ 请求体 | R:- | A:parseBodyModelInto,matchModel | S:Authoritative behavior is in src/gate/model.zig; keep call sites aligned with it.
+quota.zig[CG5L]: F:`quota` — 闸门 3：账户余额与估算成本（预扣语义）。 | R:- | A:- | S:Authoritative behavior is in src/gate/quota.zig; keep call sites aligned with it.
+ratelimit.zig[CG5L]: F:纯内存滑动窗口限流 —— 按单元（`RouteUnit`）的请求速率保护。 | R:- | A:- | S:Authoritative behavior is in src/dispatch/ratelimit.zig; keep call sites aligned with it.
+rewrite.zig[CG5M]: F:P4 通道级请求体重写：inject 补默认值，drop 删字段。 | R:- | A:rewriteBody | S:Authoritative behavior is in src/gate/rewrite.zig; keep call sites aligned with it.
+root.zig[CG5S]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
+snapshot.zig[CG5L]: F:`snapshot` — 数据源：身份 / 额度 / IP 策略 / 计价存储的读取面。 | R:- | A:unixSeconds,monotonicNanos,realtimeNanos | S:Authoritative behavior is in src/gate/snapshot.zig; keep call sites aligned with it.
+state.zig[CG5M]: F:`state` — 闸门 2：状态闸门（启用 / 过期 / IP 白名单 / 用户禁用 / `auth_version`）。 | R:- | A:- | S:Authoritative behavior is in src/gate/state.zig; keep call sites aligned with it.
+
+===/<repository>/src/host/===
+control_client.zig[CG5L]: F:独立数据面的控制面客户端：目录拉取与用量回传。 | R:- | A:parseCatalog | S:Authoritative behavior is in src/host/control_client.zig; keep call sites aligned with it.
+control_wire.zig[CG5L]: F:控制面目录的线上形状：管理面写出，独立数据面读入。 | R:- | A:- | S:Authoritative behavior is in src/host/control_wire.zig; keep call sites aligned with it.
+env.zig[FC5S]: F:读取 gateway 主机环境变量并生成进程配置 | R:code:src/host/runtime.zig | A:Config,load,Command | S:环境变量是主机配置的唯一来源；空值回落到字段默认值
+http.zig[MN5T]: F:把 gateway 请求与响应投影到 mi-http 的通用 HTTP 传输 | R:code:src/assembly/root.zig | A:GatewayHandler,handleGateway | S:响应体所有权在投影后交给传输层；流式转换只保留这一份实现
+root.zig[CG5T]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
+runtime.zig[EG6M]: F:Loads the catalog and assembles the gateway from process config and storage | R:code:src/host/env.zig,code:src/db/storage.zig | A:assemble,loadAndReport | S:Catalog failure fails startup; direct DB access is transitional
+
+===/<repository>/src/metering/===
+calibration.zig[CG5L]: F:校准日志 —— 估算 vs 上游上报 prompt token 的样本。 | R:- | A:install,global | S:Authoritative behavior is in src/metering/calibration.zig; keep call sites aligned with it.
+estimate.zig[CG5L]: F:Token 估算 —— 上游不给 usage 时的回退。 | R:- | A:classCounts,estimateTokens,estimatePromptDetail,estimatePromptTokens | S:Authoritative behavior is in src/metering/estimate.zig; keep call sites aligned with it.
+ledger.zig[CG5L]: F:内存账本 —— prehold / settle / release 的原子操作面。 | R:- | A:- | S:Authoritative behavior is in src/metering/ledger.zig; keep call sites aligned with it.
+pricing.zig[CG5M]: F:计价 —— `TokenCounts` → 成本（内部单位）。 | R:- | A:priceOf | S:Authoritative behavior is in src/metering/pricing.zig; keep call sites aligned with it.
+root.zig[CG5T]: F:# metering —— 计量（在热路径之外） | R:- | A:- | S:Authoritative behavior is in src/metering/root.zig; keep call sites aligned with it.
+scanner.zig[CG5L]: F:流式 token 扫描器 —— 挂在 `gateway_forward::stream` 管道里。 | R:- | A:- | S:Authoritative behavior is in src/metering/scanner.zig; keep call sites aligned with it.
+settle.zig[CG5L]: F:结算 —— 扫描结果 + 计价 → `UsageEvent`（交给消费方的 settle sink）。 | R:- | A:settleEvent | S:Authoritative behavior is in src/metering/settle.zig; keep call sites aligned with it.
+usage.zig[CG5L]: F:用量记录 —— 数据面交给消费方的计量事件。 | R:- | A:- | S:Authoritative behavior is in src/core/records/usage.zig; keep call sites aligned with it.
+
+===/<repository>/src/pipeline/===
+ctx.zig[CG5L]: F:所有网关阶段共享的请求级公共类型。 | R:- | A:clientIp | S:Authoritative behavior is in src/pipeline/ctx.zig; keep call sites aligned with it.
+held_stream.zig[CG5T]: F:响应流持有的预扣守卫。正常 EOF 与客户端提前断开都走同一条 `deinit` | R:- | A:- | S:Authoritative behavior is in src/pipeline/held_stream.zig; keep call sites aligned with it.
+pipeline.zig[CG5L]: F:Single-attempt upstream forwarding: prepare, translate, execute, and shape the response. | R:- | A:mergeHeaders,forwardOnce | S:Authoritative behavior is in src/forward/pipeline.zig; keep call sites aligned with it.
+root.zig[CG5T]: F:`gateway-pipeline` —— gate、dispatch、forward 与 protocol-bridge 共享的编排核心。 | R:- | A:- | S:Authoritative behavior is in src/pipeline/root.zig; keep call sites aligned with it.
+router.zig[CG5L]: F:与传输层无关的路由集成，以及 OpenAI 风格的阶段错误。 | R:- | A:buildRouter,dataPlaneGuard,errorToResponse | S:Authoritative behavior is in src/pipeline/router.zig; keep call sites aligned with it.
+stage.zig[CG5T]: F:定义类型擦除的同步阶段接口、三态结果与阶段错误表 | R:- | A:Stage,StageRunOutcome | S:每个工作线程处理一个阻塞连接，Rust 异步 trait 在这里变为直接 vtable 调用
+
+===/<repository>/src/protocol-bridge/===
+adapter.zig[CG5S]: F:上游寻址、提供商认证、通道请求头策略以及客户端请求头过滤。 | R:- | A:buildUrl,extraHeadersFromSettings,freeHeaders,prepare | S:Authoritative behavior is in src/forward/adapter.zig; keep call sites aligned with it.
+claude.zig[CG5L]: F:Claude（Anthropic Messages）格式编解码器 —— IR ↔ `/v1/messages`（WP3）。 | R:- | A:codec | S:Authoritative behavior is in src/protocol-bridge/claude.zig; keep call sites aligned with it.
+codec_kit.zig[CG5L]: F:每个格式编解码器共同依赖的 JSON 工具包。 | R:- | A:decodeBody,encodeValue,encodeObject,field | S:Authoritative behavior is in src/protocol-bridge/codec_kit.zig; keep call sites aligned with it.
+error_mapping.zig[CG5L]: F:`error_mapping` —— `NormalizedError` → 各协议错误形状。 | R:- | A:fromCore,toOpenAiShape,toResponsesShape,toAnthropicShape | S:Authoritative behavior is in src/protocol-bridge/error_mapping.zig; keep call sites aligned with it.
+format_codec.zig[CG5L]: F:单格式双向编解码器 —— 两跳翻译抽象。 | R:- | A:- | S:Authoritative behavior is in src/protocol-bridge/format_codec.zig; keep call sites aligned with it.
+gemini.zig[CG5L]: F:Gemini 格式编解码器 —— IR ↔ `generateContent`（WP4）。 | R:- | A:codec | S:Authoritative behavior is in src/protocol-bridge/gemini.zig; keep call sites aligned with it.
+ir.zig[CG5L]: F:提供方无关的中间表示（IR）—— 两跳转换的枢纽。 | R:- | A:emptyObject,deinitValue,deepDupe,putDupeValue | S:Authoritative behavior is in src/protocol-bridge/ir.zig; keep call sites aligned with it.
+openai.zig[CG5L]: F:`OpenAI` Chat Completions 格式编解码器 —— IR ↔ `/v1/chat/completions`（WP2）。 | R:- | A:codec | S:Authoritative behavior is in src/protocol-bridge/openai.zig; keep call sites aligned with it.
+responses.zig[CG5L]: F:`OpenAI` Responses API 编解码器 —— IR ↔ `/v1/responses`（WP5）。 | R:- | A:codec | S:Authoritative behavior is in src/protocol-bridge/responses.zig; keep call sites aligned with it.
+responses_items.zig[CG5M]: F:`responses_items` —— Responses 请求 / 响应 / 流式三侧共享的 wire 条目 DTO | R:- | A:resolveCallId,usageToValue,inputItemsToValue | S:Authoritative behavior is in src/protocol-bridge/responses_items.zig; keep call sites aligned with it.
+responses_stream.zig[CG5L]: F:`responses_stream` —— 有状态的 Responses 流编码器（`responses` 编解码器的内部 | R:- | A:- | S:Authoritative behavior is in src/protocol-bridge/responses_stream.zig; keep call sites aligned with it.
+root.zig[CG5T]: F:`gateway_protocol_bridge` —— 数据面协议适配层。 | R:- | A:- | S:Authoritative behavior is in src/protocol-bridge/root.zig; keep call sites aligned with it.
+sse.zig[CG5L]: F:SSE 帧扫描器 —— 字节保真转发 + 事件识别。 | R:- | A:dataFrame,eventFrame | S:Authoritative behavior is in src/protocol-bridge/sse.zig; keep call sites aligned with it.
+stage.zig[CG5T]: F:`stage` —— `ProtocolBridgeStage` 实现。 | R:- | A:- | S:Authoritative behavior is in src/protocol-bridge/stage.zig; keep call sites aligned with it.
+
+===/<repository>/src/proxy/===
+node.zig[CG5L]: F:`node` —— `ProxyNode`：一个解析后的代理节点 | R:- | A:percentDecode | S:Authoritative behavior is in src/core/proxy/node.zig; keep call sites aligned with it.
+pool.zig[CG5M]: F:`pool` —— 已安装的节点集合，以及管理面对运行中池的端口。 | R:- | A:- | S:Authoritative behavior is in src/core/proxy/pool.zig; keep call sites aligned with it.
+root.zig[CG5T]: F:`gateway_proxy` —— 出站代理层（Rust `gateway-proxy` 的 Zig 移植）。 | R:- | A:- | S:Authoritative behavior is in src/proxy/root.zig; keep call sites aligned with it.
+ssrf.zig[CG5M]: F:`ssrf` —— SSRF 防护 | R:- | A:validateUrl,checkIp,validateResolved | S:Authoritative behavior is in src/proxy/ssrf.zig; keep call sites aligned with it.
+
+===/<repository>/src/security/===
+root.zig[CG5T]: F:`gateway-security` —— 过滤词扫描 | R:- | A:- | S:Authoritative behavior is in src/security/root.zig; keep call sites aligned with it.
+scan.zig[CG5L]: F:过滤词扫描 —— 一次性文本过滤（[`WordFilter`]）与跨块流式过滤 | R:- | A:- | S:Authoritative behavior is in src/security/scan.zig; keep call sites aligned with it.
+wordlist.zig[CG5T]: F:`wordlist` —— 过滤词配置（门面 `Config::security` 的值） | R:- | A:- | S:Authoritative behavior is in src/security/wordlist.zig; keep call sites aligned with it.
