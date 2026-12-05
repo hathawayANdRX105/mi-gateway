@@ -151,7 +151,6 @@ pub const GatewayBuilder = struct {
             self.shape,
             self.ctx.components.state.token_snapshot,
             self.ctx.components.state.user_snapshot,
-            self.ctx.components.state.group_snapshot,
             self.ctx.components.quota_gate,
             self.ctx.components.grant_gate,
             self.ctx.components.ledger,
@@ -194,7 +193,6 @@ pub const GatewayBuilder = struct {
             signals.token_budget,
         );
         if (signals.sticky) |sticky| _ = forward_stage.withStickyTable(sticky);
-        _ = forward_stage.withGroups(self.ctx.components.state.group_snapshot);
         // 结算：价格表 + sink 成对安装；账本仍由准入链与流式结算共享同一实例。
         if (self.ctx.components.settle) |settle| {
             _ = forward_stage.withSettlement(settle.price_table, settle.sink);
@@ -244,7 +242,6 @@ pub const GatewayBuilder = struct {
             .chain = chain,
             .token_snapshot = self.ctx.components.state.token_snapshot,
             .user_snapshot = self.ctx.components.state.user_snapshot,
-            .group_snapshot = self.ctx.components.state.group_snapshot,
             .pricing_snapshot = self.ctx.components.state.pricing_snapshot,
             .quota_snapshot = self.ctx.components.state.quota_snapshot,
             .ledger = self.ctx.components.ledger,

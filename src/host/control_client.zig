@@ -38,8 +38,6 @@ pub const Catalog = struct {
     tokens_owned: bool = true,
     users: assembly.UserSnapshot,
     users_owned: bool = true,
-    groups: assembly.GroupSnapshot,
-    groups_owned: bool = true,
     quotas: assembly.QuotaSnapshot,
     quotas_owned: bool = true,
     pricing: assembly.PricingSnapshot,
@@ -54,7 +52,6 @@ pub const Catalog = struct {
         }
         if (self.tokens_owned) self.tokens.deinit();
         if (self.users_owned) self.users.deinit();
-        if (self.groups_owned) self.groups.deinit();
         if (self.quotas_owned) self.quotas.deinit();
         if (self.pricing_owned) self.pricing.deinit();
         if (self.grants_owned) self.grants.deinit();
@@ -76,8 +73,6 @@ pub const Catalog = struct {
         errdefer tokens.deinit();
         var users = assembly.UserSnapshot.init(allocator);
         errdefer users.deinit();
-        var groups = assembly.GroupSnapshot.init(allocator);
-        errdefer groups.deinit();
         var quotas = assembly.QuotaSnapshot.init(allocator);
         errdefer quotas.deinit();
         var pricing = assembly.PricingSnapshot.init(allocator);
@@ -89,7 +84,6 @@ pub const Catalog = struct {
         try moveUnits(allocator, snapshot, &wire.units);
         // 反向搬移避免逐个构造“空记录”；恢复原顺序，保证派发候选顺序与目录一致。
         std.mem.reverse(assembly.RouteUnitRecord, snapshot.units.items);
-        try moveGroups(allocator, &groups, &wire.groups);
         try moveUsers(allocator, &users, &wire.users);
         try moveTokens(allocator, &tokens, &wire.tokens);
         try moveQuotas(allocator, &quotas, &wire.quotas);
@@ -120,7 +114,6 @@ pub const Catalog = struct {
             .dispatch = snapshot,
             .tokens = tokens,
             .users = users,
-            .groups = groups,
             .quotas = quotas,
             .pricing = pricing,
             .grants = grants,
@@ -239,33 +232,6 @@ fn moveUnits(allocator: Allocator, snapshot: *assembly.Snapshot, slice: *[]assem
     while (slice.len > 0) {
         const unit = slice.*[slice.len - 1];
         try snapshot.addUnit(unit);
-        slice.len -= 1;
-    }
-
-    allocator.free(allocated);
-    slice.* = &.{};
-}
-
-fn moveGroups(
-    allocator: Allocator,
-    out: *assembly.GroupSnapshot,
-    slice: *[]control_wire.GroupWire,
-) !void {
-    const allocated = slice.*;
-    errdefer {
-        for (slice.*) |*group| group.deinit(allocator);
-        allocator.free(allocated);
-        slice.* = &.{};
-    }
-
-    while (slice.len > 0) {
-        const group = slice.*[slice.len - 1];
-        const entry = assembly.GroupEntry{
-            .allowed_models = group.allowed_models,
-            .multiplier = group.multiplier,
-            .enabled = group.enabled,
-        };
-        try out.upsert(group.name, entry);
         slice.len -= 1;
     }
 
@@ -663,8 +629,6 @@ test "目录 json 解析为快照并可发布" {
     try std.testing.expectEqual(@as(usize, 1), catalog.dispatch.unitCount());
     try std.testing.expectEqual(@as(usize, 1), catalog.tokens.count());
     try std.testing.expectEqual(@as(usize, 1), catalog.users.count());
-    try std.testing.expectEqual(@as(usize, 1), catalog.groups.count());
-    try std.testing.expectEqual(@as(f64, 1.25), catalog.groups.multiplier("default"));
     try std.testing.expectEqual(@as(i64, 1000), catalog.quotas.remaining("token-1"));
     try std.testing.expectEqual(@as(usize, 1), catalog.pricing.count());
     try std.testing.expectEqual(@as(f64, 1_500_000.0), catalog.pricing.lookup("gpt-4o", "default").?.output_per_m);

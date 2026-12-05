@@ -48,7 +48,6 @@ pub fn buildGateChain(
     shape: Shape,
     tokens: gateway_gate.TokenSnapshotHandle,
     users: gateway_gate.UserSnapshotHandle,
-    groups: gateway_gate.GroupSnapshotHandle,
     quota_gate: ?*gateway_gate.QuotaGate,
     grant_gate: ?*gateway_gate.GrantGate,
     ledger: ?gateway_core.Ledger,
@@ -80,10 +79,6 @@ pub fn buildGateChain(
     const model_gate = try allocator.create(gateway_gate.ModelGate);
     model_gate.* = .{};
     _ = try chain.push(gateway_gate.ModelGate, model_gate);
-
-    const group_gate = try allocator.create(gateway_gate.GroupModelGate);
-    group_gate.* = gateway_gate.GroupModelGate.init(groups);
-    _ = try chain.push(gateway_gate.GroupModelGate, group_gate);
 
     // 权益闸门挂在组模型闸门之后做覆盖判定：命中则本次请求按 Grant 准入与计价，
     // 未命中回落到原有的组路径（新旧双读）。

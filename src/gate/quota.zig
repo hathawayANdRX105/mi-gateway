@@ -19,7 +19,6 @@ pub const QuotaGate = struct {
     /// 准入账本：准入时预扣估算成本，使并发请求不能都看到同一个 `remaining` 而透
     /// 支余额。
     ledger: gateway_core.Ledger,
-    groups: ?snapshot.GroupSnapshotHandle = null,
 
     pub fn init(
         quotas: snapshot.QuotaSnapshotHandle,
@@ -28,11 +27,6 @@ pub const QuotaGate = struct {
     ) QuotaGate {
         return .{ .quotas = quotas, .pricing = pricing, .ledger = ledger };
     }
-    pub fn withGroups(self: *QuotaGate, groups: snapshot.GroupSnapshotHandle) *QuotaGate {
-        self.groups = groups;
-        return self;
-    }
-
     pub fn name(self: *QuotaGate) []const u8 {
         _ = self;
         return "quota";
@@ -71,13 +65,9 @@ pub const QuotaGate = struct {
             estimateMaxOutputCost(&price, max_tokens)
         else
             0;
+        // 命中权益时用商品价目行自带的倍率；分组倍率已随分组退役删除。
         if (gate_ctx.grant_key != null) {
             const ratio = gate_ctx.grant_multiplier;
-            if (ratio != 1.0) cost = @intFromFloat(@ceil(@as(f64, @floatFromInt(cost)) * ratio));
-        } else if (self.groups) |groups| {
-            const lease = groups.acquire();
-            defer lease.release();
-            const ratio = lease.value.multiplier(token.group);
             if (ratio != 1.0) cost = @intFromFloat(@ceil(@as(f64, @floatFromInt(cost)) * ratio));
         }
 

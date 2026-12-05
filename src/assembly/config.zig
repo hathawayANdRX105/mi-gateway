@@ -81,7 +81,6 @@ pub const State = struct {
     dispatch: *gateway_core.Snapshot,
     token_snapshot: gateway_gate.TokenSnapshotHandle,
     user_snapshot: gateway_gate.UserSnapshotHandle,
-    group_snapshot: gateway_gate.GroupSnapshotHandle,
     /// 计价快照句柄；`null` = 本形态没有计价消费方。
     pricing_snapshot: ?gateway_gate.PricingSnapshotHandle = null,
     /// 余额快照句柄；`null` = 本形态没有配额消费方。

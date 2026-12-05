@@ -27,7 +27,7 @@ test "目录 golden fixture 解析计数与代表性字段" {
             defer owned.deinit(a);
             try std.testing.expectEqual(@as(usize, 1), owned.channels.len);
             try std.testing.expectEqual(@as(usize, 1), owned.units.len);
-            try std.testing.expectEqual(@as(usize, 1), owned.groups.len);
+            // groups 段已随分组退役删除（schemaVersion 3）。
             try std.testing.expectEqual(@as(usize, 1), owned.users.len);
             try std.testing.expectEqual(@as(usize, 1), owned.tokens.len);
             try std.testing.expectEqual(@as(usize, 1), owned.quotas.len);
@@ -35,8 +35,6 @@ test "目录 golden fixture 解析计数与代表性字段" {
             try std.testing.expectEqual(@as(usize, 1), owned.grants.len);
 
             try std.testing.expectEqualStrings("demo-channel", owned.channels[0].name);
-            try std.testing.expectEqualStrings("demo-group", owned.groups[0].name);
-            try std.testing.expectApproxEqAbs(@as(f64, 1.5), owned.groups[0].multiplier, 1e-9);
             try std.testing.expectEqualStrings("gpt-4o-mini", owned.units[0].public_model);
             try std.testing.expectEqualStrings("gpt-4o-mini", owned.units[0].upstream_model);
             try std.testing.expectEqualStrings("demo-group", owned.users[0].group);

@@ -102,9 +102,6 @@ pub const Runtime = struct {
         const user_generation = try gateway.user_snapshot.reserve();
         errdefer gateway.user_snapshot.discard(user_generation);
 
-        const group_generation = try gateway.group_snapshot.reserve();
-        errdefer gateway.group_snapshot.discard(group_generation);
-
         const pricing_generation = if (gateway.pricing_snapshot) |handle| try handle.reserve() else null;
         errdefer if (gateway.pricing_snapshot) |handle| {
             if (pricing_generation) |generation| handle.discard(generation);
@@ -129,10 +126,6 @@ pub const Runtime = struct {
         user_generation.* = fetched.users;
         fetched.users_owned = false;
         gateway.user_snapshot.publish(user_generation);
-
-        group_generation.* = fetched.groups;
-        fetched.groups_owned = false;
-        gateway.group_snapshot.publish(group_generation);
 
         if (gateway.pricing_snapshot) |handle| {
             const generation = pricing_generation.?;
@@ -165,12 +158,11 @@ pub fn check(io: std.Io, cfg: Config, out: *std.Io.Writer) !void {
     defer catalog.deinit(snapshot_allocator);
 
     try out.print(
-        "catalog: channels={d} units={d} users={d} groups={d} tokens={d} prices={d}\n",
+        "catalog: channels={d} units={d} users={d} tokens={d} prices={d}\n",
         .{
             catalog.dispatch.channelCount(),
             catalog.dispatch.unitCount(),
             catalog.users.count(),
-            catalog.groups.count(),
             catalog.tokens.count(),
             catalog.pricing.count(),
         },
@@ -263,10 +255,6 @@ pub fn assemble(
     catalog.users_owned = false;
     errdefer user_cell.deinit();
 
-    const group_cell = try assembly.SharedSnapshot(assembly.GroupSnapshot).init(snapshot_allocator, catalog.groups);
-    catalog.groups_owned = false;
-    errdefer group_cell.deinit();
-
     const pricing_cell = try assembly.SharedSnapshot(assembly.PricingSnapshot).init(snapshot_allocator, catalog.pricing);
     catalog.pricing_owned = false;
     errdefer pricing_cell.deinit();
@@ -283,7 +271,6 @@ pub fn assemble(
         .dispatch = catalog.dispatch,
         .token_snapshot = token_cell,
         .user_snapshot = user_cell,
-        .group_snapshot = group_cell,
         .pricing_snapshot = pricing_cell,
         .quota_snapshot = quota_cell,
         .grant_snapshot = grant_cell,
@@ -308,7 +295,6 @@ pub fn assemble(
     const ledger_port = assembly.Ledger.from(assembly.MemoryLedger, ledger);
     const quota_gate = try snapshot_allocator.create(assembly.QuotaGate);
     quota_gate.* = assembly.QuotaGate.init(quota_cell, pricing_cell, ledger_port);
-    _ = quota_gate.withGroups(group_cell);
 
     const grant_gate = try snapshot_allocator.create(assembly.GrantGate);
     grant_gate.* = assembly.GrantGate.init(grant_cell);

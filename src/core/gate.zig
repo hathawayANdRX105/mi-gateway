@@ -508,218 +508,6 @@ pub const QuotaSnapshot = struct {
     }
 };
 
-// ============================================================================
-// GroupSnapshot —— 组名 → GroupEntry（组级模型白名单 + 倍率）
-// ============================================================================
-
-/// 一个组的配置：组级模型白名单与组倍率（`api_groups` 的组语义）。
-pub const GroupEntry = struct {
-    /// 该组允许的模型名，支持与闸门模型匹配器相同的尾部 `*` 通配；空 = 该组
-    /// 不限制模型。
-    allowed_models: []const []const u8 = &.{},
-    /// 组倍率，默认 1.0（中性值，不放大计费）。
-    multiplier: f64 = 1.0,
-    /// 管理台启用位（对应 `api_groups.status = 1`）；false = 管理台禁用，
-    /// 闸门拒绝该组的所有请求（见 [`GroupSnapshot.isDisabled`]）。
-    enabled: bool = true,
-
-    pub const initial: GroupEntry = .{};
-
-    pub fn deinit(self: *const GroupEntry, allocator: Allocator) void {
-        records.freeList(allocator, self.allowed_models);
-    }
-
-    pub fn deepDupe(self: GroupEntry, allocator: Allocator) Allocator.Error!GroupEntry {
-        return .{
-            .allowed_models = try records.dupeList(allocator, self.allowed_models),
-            .multiplier = self.multiplier,
-            .enabled = self.enabled,
-        };
-    }
-};
-
-/// 组快照（组名 → [`GroupEntry`]）。
-///
-/// 与其他快照不同（`DashMap` 内部可变 + 增量 `&self` upsert），组是低频配置、
-/// 由 sync 整体推送，因此用普通 `HashMap` + `&mut self` upsert：reload 路径构建
-/// 全新快照并整体替换，这样 `allowedModels` 可以零拷贝返回切片。
-pub const GroupSnapshot = struct {
-    allocator: Allocator,
-    by_name: std.StringHashMap(GroupEntry),
-
-    pub fn init(allocator: Allocator) GroupSnapshot {
-        return .{ .allocator = allocator, .by_name = std.StringHashMap(GroupEntry).init(allocator) };
-    }
-
-    pub fn deinit(self: *GroupSnapshot) void {
-        var iterator = self.by_name.iterator();
-        while (iterator.next()) |entry| {
-            self.allocator.free(entry.key_ptr.*);
-            entry.value_ptr.deinit(self.allocator);
-        }
-        self.by_name.deinit();
-    }
-
-    /// 插入或覆盖一个组的配置（接管 `name` 与 `entry` 所有权）。
-    ///
-    /// 倍率是金融乘数；非法值（≤0 / NaN / inf）在控制面写入侧校验，这里是第二道
-    /// 防线，防止脏数据经 sync 进入快照污染计费 —— 非法值回退到中性 1.0。
-    pub fn upsert(self: *GroupSnapshot, name: []const u8, entry_in: GroupEntry) Allocator.Error!void {
-        var entry = entry_in;
-        if (!std.math.isFinite(entry.multiplier) or entry.multiplier <= 0.0) {
-            std.log.scoped(.gateway_core).warn(
-                "GroupEntry.multiplier invalid (group={s}, multiplier={d}), falling back to 1.0",
-                .{ name, entry.multiplier },
-            );
-            entry.multiplier = 1.0;
-        }
-
-        const gop = try self.by_name.getOrPut(name);
-        if (gop.found_existing) {
-            self.allocator.free(name);
-            gop.value_ptr.deinit(self.allocator);
-        } else {
-            gop.key_ptr.* = name;
-        }
-
-        gop.value_ptr.* = entry;
-    }
-
-    /// 组的模型白名单；组缺失（未配置）→ null。
-    pub fn allowedModels(self: *const GroupSnapshot, group: []const u8) ?[]const []const u8 {
-        const entry = self.by_name.getPtr(group) orelse return null;
-        return entry.allowed_models;
-    }
-
-    /// 组倍率；组缺失 → 1.0（中性回退）。
-    pub fn multiplier(self: *const GroupSnapshot, group: []const u8) f64 {
-        const entry = self.by_name.getPtr(group) orelse return 1.0;
-        return entry.multiplier;
-    }
-
-    /// 组是否被管理台显式禁用（存在于快照且 `enabled = false`）。
-    /// 未知组返回 false —— “未配置” 不阻断，fail-open 语义不变。
-    pub fn isDisabled(self: *const GroupSnapshot, group: []const u8) bool {
-        const entry = self.by_name.getPtr(group) orelse return false;
-        return !entry.enabled;
-    }
-
-    pub fn count(self: *const GroupSnapshot) usize {
-        return self.by_name.count();
-    }
-};
-
-// ============================================================================
-// 共享快照句柄（读写锁，不是引用计数）
-// ============================================================================
-
-/// 一个可整体替换的共享快照单元。
-///
-/// 读者持有共享锁读取当前值；发布者持有独占锁替换并释放旧值。
-/// 因此没有 generation、退役链或读者计数：旧值被释放时一定没有读者。
-///
-/// 契约：
-/// - `acquire` 与 `Lease.release` 成对；同一快照的 `publish` 不能在租约内调用。
-/// - `reserve` 只分配，`publish` 才发布；这样多个快照可以先把可能失败的分配做完。
-/// - `deinit` 要求没有未释放的租约。
-pub fn SharedSnapshot(comptime T: type) type {
-    return struct {
-        const Self = @This();
-
-        /// 读租约：持有期间 `value` 不会被 publish 释放。
-        /// 实现不是引用计数，而是共享读锁；publish 取独占锁，因此旧值
-        /// 只有在所有读者 `release` 之后才可能被替换和释放。
-        pub const Lease = struct {
-            cell: *Self,
-            value: *T,
-
-            pub fn release(self: Lease) void {
-                self.cell.lock.unlockShared();
-            }
-        };
-
-        allocator: Allocator,
-        lock: RwSpinLock = .{},
-        current: ?*T,
-
-        /// 构造一个尚未发布值的单元：读者拿到 null 租约，直到第一次发布。
-        pub fn initEmpty(allocator: Allocator) Allocator.Error!*Self {
-            const self = try allocator.create(Self);
-            self.* = .{ .allocator = allocator, .current = null };
-            return self;
-        }
-
-        /// 构造并发布初始值（接管 `value` 所有权）。
-        pub fn init(allocator: Allocator, value: T) Allocator.Error!*Self {
-            const self = try allocator.create(Self);
-            errdefer allocator.destroy(self);
-
-            const boxed = try allocator.create(T);
-            boxed.* = value;
-
-            self.* = .{ .allocator = allocator, .current = boxed };
-            return self;
-        }
-
-        pub fn deinit(self: *Self) void {
-            // 调用方必须没有未释放的租约；独占锁同时保证发布/读取完成。
-            self.lock.lock();
-            const current = self.current;
-            self.current = null;
-            self.lock.unlock();
-
-            if (current) |value| destroyValue(self.allocator, value);
-            self.allocator.destroy(self);
-        }
-
-        /// 当前值的读租约；尚未发布 → null。
-        pub fn tryAcquire(self: *Self) ?Lease {
-            self.lock.lockShared();
-            const current = self.current orelse {
-                self.lock.unlockShared();
-                return null;
-            };
-            return .{ .cell = self, .value = current };
-        }
-
-        /// 当前值的读租约。仅用于保证已发布值的单元；未发布是编程错误。
-        pub fn acquire(self: *Self) Lease {
-            return self.tryAcquire() orelse @panic("SharedSnapshot has no published value");
-        }
-
-        /// 先分配并填充一代新值，再发布。分配失败时旧值不变。
-        pub fn reserve(self: *Self) Allocator.Error!*T {
-            return try self.allocator.create(T);
-        }
-
-        /// 发布已填充的新值。独占锁等待所有读租约释放后，替换并释放旧值。
-        pub fn publish(self: *Self, boxed: *T) void {
-            self.lock.lock();
-            const previous = self.current;
-            self.current = boxed;
-            self.lock.unlock();
-
-            if (previous) |old| destroyValue(self.allocator, old);
-        }
-
-        /// 丢弃尚未发布的预留。
-        pub fn discard(self: *Self, boxed: *T) void {
-            self.allocator.destroy(boxed);
-        }
-
-        fn destroyValue(allocator: Allocator, value: *T) void {
-            // `@hasDecl` 只接受容器类型；值类型（例如 `usize`）没有析构钩子。
-            switch (@typeInfo(T)) {
-                .@"struct", .@"union", .@"enum", .@"opaque" => {
-                    if (comptime @hasDecl(T, "deinit")) value.deinit();
-                },
-                else => {},
-            }
-            allocator.destroy(value);
-        }
-    };
-}
-/// 一条预算快照（发放时从商品限额复制）。
 pub const GrantBudget = struct {
     target: []const u8,
     unit: []const u8,
@@ -911,13 +699,110 @@ fn matchMultiplier(prices: []const GrantPrice, model: []const u8) f64 {
     return 1.0;
 }
 
+pub fn SharedSnapshot(comptime T: type) type {
+    return struct {
+        const Self = @This();
+
+        /// 读租约：持有期间 `value` 不会被 publish 释放。
+        /// 实现不是引用计数，而是共享读锁；publish 取独占锁，因此旧值
+        /// 只有在所有读者 `release` 之后才可能被替换和释放。
+        pub const Lease = struct {
+            cell: *Self,
+            value: *T,
+
+            pub fn release(self: Lease) void {
+                self.cell.lock.unlockShared();
+            }
+        };
+
+        allocator: Allocator,
+        lock: RwSpinLock = .{},
+        current: ?*T,
+
+        /// 构造一个尚未发布值的单元：读者拿到 null 租约，直到第一次发布。
+        pub fn initEmpty(allocator: Allocator) Allocator.Error!*Self {
+            const self = try allocator.create(Self);
+            self.* = .{ .allocator = allocator, .current = null };
+            return self;
+        }
+
+        /// 构造并发布初始值（接管 `value` 所有权）。
+        pub fn init(allocator: Allocator, value: T) Allocator.Error!*Self {
+            const self = try allocator.create(Self);
+            errdefer allocator.destroy(self);
+
+            const boxed = try allocator.create(T);
+            boxed.* = value;
+
+            self.* = .{ .allocator = allocator, .current = boxed };
+            return self;
+        }
+
+        pub fn deinit(self: *Self) void {
+            // 调用方必须没有未释放的租约；独占锁同时保证发布/读取完成。
+            self.lock.lock();
+            const current = self.current;
+            self.current = null;
+            self.lock.unlock();
+
+            if (current) |value| destroyValue(self.allocator, value);
+            self.allocator.destroy(self);
+        }
+
+        /// 当前值的读租约；尚未发布 → null。
+        pub fn tryAcquire(self: *Self) ?Lease {
+            self.lock.lockShared();
+            const current = self.current orelse {
+                self.lock.unlockShared();
+                return null;
+            };
+            return .{ .cell = self, .value = current };
+        }
+
+        /// 当前值的读租约。仅用于保证已发布值的单元；未发布是编程错误。
+        pub fn acquire(self: *Self) Lease {
+            return self.tryAcquire() orelse @panic("SharedSnapshot has no published value");
+        }
+
+        /// 先分配并填充一代新值，再发布。分配失败时旧值不变。
+        pub fn reserve(self: *Self) Allocator.Error!*T {
+            return try self.allocator.create(T);
+        }
+
+        /// 发布已填充的新值。独占锁等待所有读租约释放后，替换并释放旧值。
+        pub fn publish(self: *Self, boxed: *T) void {
+            self.lock.lock();
+            const previous = self.current;
+            self.current = boxed;
+            self.lock.unlock();
+
+            if (previous) |old| destroyValue(self.allocator, old);
+        }
+
+        /// 丢弃尚未发布的预留。
+        pub fn discard(self: *Self, boxed: *T) void {
+            self.allocator.destroy(boxed);
+        }
+
+        fn destroyValue(allocator: Allocator, value: *T) void {
+            // `@hasDecl` 只接受容器类型；值类型（例如 `usize`）没有析构钩子。
+            switch (@typeInfo(T)) {
+                .@"struct", .@"union", .@"enum", .@"opaque" => {
+                    if (comptime @hasDecl(T, "deinit")) value.deinit();
+                },
+                else => {},
+            }
+            allocator.destroy(value);
+        }
+    };
+}
+/// 一条预算快照（发放时从商品限额复制）。
 pub const GrantSnapshotHandle = *SharedSnapshot(GrantSnapshot);
 
 pub const TokenSnapshotHandle = *SharedSnapshot(TokenSnapshot);
 pub const UserSnapshotHandle = *SharedSnapshot(UserSnapshot);
 pub const PricingSnapshotHandle = *SharedSnapshot(PricingSnapshot);
 pub const QuotaSnapshotHandle = *SharedSnapshot(QuotaSnapshot);
-pub const GroupSnapshotHandle = *SharedSnapshot(GroupSnapshot);
 
 test "定价快照回退到 default 组" {
     const allocator = std.testing.allocator;
@@ -998,17 +883,6 @@ test "配额快照饱和累加，缺失 token 返回 0" {
     defer QuotaSnapshot.freeEntries(allocator, all);
     try std.testing.expectEqual(@as(usize, 1), all.len);
     try std.testing.expectEqualStrings("t-1", all[0].token_key);
-}
-
-test "分组快照校验倍率并记录禁用分组" {
-    const allocator = std.testing.allocator;
-    var snapshot = GroupSnapshot.init(allocator);
-    defer snapshot.deinit();
-    try snapshot.upsert(try allocator.dupe(u8, "vip"), .{ .multiplier = -1.0, .enabled = false, .allowed_models = &.{} });
-    try std.testing.expectEqual(@as(f64, 1.0), snapshot.multiplier("vip"));
-    try std.testing.expect(snapshot.isDisabled("vip"));
-    try std.testing.expect(!snapshot.isDisabled("default"));
-    try std.testing.expectEqual(null, snapshot.allowedModels("default"));
 }
 
 /// 记录自身销毁次数的测试值：`deinit` 同时释放堆负载，testing allocator

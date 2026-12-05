@@ -72,7 +72,6 @@ pub const GrayListGate = graylist.GrayListGate;
 pub const GrayListState = graylist.GrayListState;
 pub const streak_window = graylist.streak_window;
 
-pub const GroupModelGate = model.GroupModelGate;
 pub const GrantGate = grant.GrantGate;
 pub const ModelGate = model.ModelGate;
 pub const ModelParseGate = model.ModelParseGate;
@@ -93,7 +92,6 @@ pub const IpPolicy = snapshot.IpPolicy;
 pub const PriceRow = snapshot.PriceRow;
 pub const PricingSnapshot = snapshot.PricingSnapshot;
 pub const QuotaSnapshot = snapshot.QuotaSnapshot;
-pub const GroupSnapshotHandle = snapshot.GroupSnapshotHandle;
 pub const GrantSnapshotHandle = snapshot.GrantSnapshotHandle;
 pub const IpPolicyHandle = snapshot.IpPolicyHandle;
 pub const PricingSnapshotHandle = snapshot.PricingSnapshotHandle;

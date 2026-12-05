@@ -3,7 +3,7 @@
     {
       "meta": {
         "key": "ch-demo-001",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -37,7 +37,7 @@
     {
       "meta": {
         "key": "ch-demo-001",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -51,19 +51,11 @@
       "status": 1
     }
   ],
-  "groups": [
-    {
-      "name": "demo-group",
-      "enabled": true,
-      "multiplier": 1.5,
-      "allowedModels": []
-    }
-  ],
   "users": [
     {
       "meta": {
         "key": "user-demo-001",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -86,7 +78,7 @@
       "record": {
         "meta": {
           "key": "tok-demo-001",
-          "schemaVersion": 2,
+          "schemaVersion": 3,
           "logicalVersion": 1,
           "origin": "center",
           "updatedAt": "2026-12-01T00:00:00Z"

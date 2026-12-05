@@ -20,7 +20,6 @@ const Allocator = std.mem.Allocator;
 pub const CatalogWire = struct {
     channels: []records.ChannelRecord = &.{},
     units: []records.RouteUnitRecord = &.{},
-    groups: []GroupWire = &.{},
     users: []records.UserRecord = &.{},
     tokens: []TokenWire = &.{},
     quotas: []QuotaWire = &.{},
@@ -32,7 +31,6 @@ pub const CatalogWire = struct {
     pub fn deinit(self: *CatalogWire, allocator: Allocator) void {
         freeRecordSlice(records.ChannelRecord, allocator, &self.channels);
         freeRecordSlice(records.RouteUnitRecord, allocator, &self.units);
-        freeRecordSlice(GroupWire, allocator, &self.groups);
         freeRecordSlice(records.UserRecord, allocator, &self.users);
         freeRecordSlice(TokenWire, allocator, &self.tokens);
         freeRecordSlice(QuotaWire, allocator, &self.quotas);
@@ -65,10 +63,6 @@ pub const CatalogWire = struct {
             .failure => |failure| return .{ .failure = failure },
         };
         out.units = switch (try parseRecordArray(records.RouteUnitRecord, allocator, object, "units")) {
-            .value => |items| items,
-            .failure => |failure| return .{ .failure = failure },
-        };
-        out.groups = switch (try parseRecordArray(GroupWire, allocator, object, "groups")) {
             .value => |items| items,
             .failure => |failure| return .{ .failure = failure },
         };
@@ -122,11 +116,6 @@ pub const CatalogWire = struct {
         for (self.units) |*record| try writeRecordRaw(jw, allocator, record);
         try jw.endArray();
 
-        try jw.objectField("groups");
-        try jw.beginArray();
-        for (self.groups) |*group| try group.writeJson(jw);
-        try jw.endArray();
-
         try jw.objectField("users");
         try jw.beginArray();
         for (self.users) |*record| try writeRecordRaw(jw, allocator, record);
@@ -152,77 +141,6 @@ pub const CatalogWire = struct {
         for (self.grants) |*grant| try grant.writeJson(jw);
         try jw.endArray();
 
-        try jw.endObject();
-    }
-};
-
-/// 组配置。线上键名是 `name` / `enabled` / `multiplier` / `allowedModels`。
-pub const GroupWire = struct {
-    name: []const u8,
-    enabled: bool = true,
-    multiplier: f64 = 1.0,
-    allowed_models: []const []const u8 = &.{},
-
-    pub fn deinit(self: *const GroupWire, allocator: Allocator) void {
-        records.free(allocator, self.name);
-        records.freeList(allocator, self.allowed_models);
-    }
-
-    pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(GroupWire) {
-        const object = switch (value) {
-            .object => |inner| inner,
-            else => return records.failOutcome(GroupWire, allocator, "group: expected a JSON object", .{}),
-        };
-
-        const name = records.jsonGetString(object, "name") orelse
-            return records.failOutcome(GroupWire, allocator, "field `name`: expected a string", .{});
-        const owned_name = try records.dupe(allocator, name);
-
-        var allowed: []const []const u8 = &.{};
-        var committed = false;
-        defer if (!committed) {
-            records.free(allocator, owned_name);
-            records.freeList(allocator, allowed);
-        };
-
-        if (object.get("allowedModels")) |allowed_value| {
-            switch (allowed_value) {
-                .null => {},
-                .array => |array| {
-                    allowed = switch (try parseStringArray(allocator, array)) {
-                        .value => |items| items,
-                        .failure => |failure| return .{ .failure = failure },
-                    };
-                },
-                else => return records.failOutcome(
-                    GroupWire,
-                    allocator,
-                    "field `allowedModels`: expected an array or null",
-                    .{},
-                ),
-            }
-        }
-
-        const out = GroupWire{
-            .name = owned_name,
-            .enabled = records.jsonGetBool(object, "enabled") orelse true,
-            .multiplier = records.jsonGetFloat(object, "multiplier") orelse 1.0,
-            .allowed_models = allowed,
-        };
-        committed = true;
-        return .{ .value = out };
-    }
-
-    pub fn writeJson(self: *const GroupWire, jw: *std.json.Stringify) !void {
-        try jw.beginObject();
-        try jw.objectField("name");
-        try jw.write(self.name);
-        try jw.objectField("enabled");
-        try jw.write(self.enabled);
-        try jw.objectField("multiplier");
-        try jw.write(self.multiplier);
-        try jw.objectField("allowedModels");
-        try records.writeStringList(jw, self.allowed_models);
         try jw.endObject();
     }
 };
@@ -767,8 +685,6 @@ test "目录线上形状经 json 往返转换" {
             defer owned.deinit(allocator);
 
             try std.testing.expectEqual(@as(usize, 1), owned.channels.len);
-            try std.testing.expectEqual(@as(usize, 1), owned.groups.len);
-            try std.testing.expectEqualStrings("default", owned.groups[0].name);
             try std.testing.expectEqual(@as(usize, 1), owned.prices.len);
             try std.testing.expectEqual(@as(f64, 750000.0), owned.prices[0].input_per_m);
 
@@ -780,7 +696,6 @@ test "目录线上形状经 json 往返转换" {
                     var second = round_trip;
                     defer second.deinit(allocator);
                     try std.testing.expectEqualStrings("ch-1", second.channels[0].meta.key);
-                    try std.testing.expectEqual(@as(f64, 1.5), second.groups[0].multiplier);
                 },
                 .failure => |failure| {
                     defer failure.deinit(allocator);
