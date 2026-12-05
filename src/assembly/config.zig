@@ -86,6 +86,8 @@ pub const State = struct {
     pricing_snapshot: ?gateway_gate.PricingSnapshotHandle = null,
     /// 余额快照句柄；`null` = 本形态没有配额消费方。
     quota_snapshot: ?gateway_gate.QuotaSnapshotHandle = null,
+    /// 权益快照句柄；`null` = 本形态不消费 Grant。
+    grant_snapshot: ?gateway_gate.GrantSnapshotHandle = null,
 };
 
 /// 计费注入点：价格表与结算接收器成对安装在转发阶段的结算提交点。
@@ -107,6 +109,8 @@ pub const Components = struct {
     state: State,
     /// 配额门禁注入点；`null` = 未安装。
     quota_gate: ?*gateway_gate.QuotaGate = null,
+    /// 权益门禁注入点；`null` = 未安装（纯组路径）。
+    grant_gate: ?*gateway_gate.GrantGate = null,
     /// 结算注入点；`null` = 不收费、不写用量。
     settle: ?Settle = null,
     /// 预扣账本；在无预扣的形态中为 `null`。

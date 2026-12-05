@@ -153,6 +153,7 @@ pub const GatewayBuilder = struct {
             self.ctx.components.state.user_snapshot,
             self.ctx.components.state.group_snapshot,
             self.ctx.components.quota_gate,
+            self.ctx.components.grant_gate,
             self.ctx.components.ledger,
             parts,
         );

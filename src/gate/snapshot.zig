@@ -22,6 +22,7 @@ pub const PriceRow = gateway_core.gate.PriceRow;
 pub const PricingSnapshot = gateway_core.gate.PricingSnapshot;
 pub const QuotaSnapshot = gateway_core.gate.QuotaSnapshot;
 pub const GroupSnapshotHandle = gateway_core.gate.GroupSnapshotHandle;
+pub const GrantSnapshotHandle = gateway_core.gate.GrantSnapshotHandle;
 pub const PricingSnapshotHandle = gateway_core.gate.PricingSnapshotHandle;
 pub const QuotaSnapshotHandle = gateway_core.gate.QuotaSnapshotHandle;
 pub const TokenSnapshotHandle = gateway_core.gate.TokenSnapshotHandle;

@@ -44,6 +44,8 @@ pub const Catalog = struct {
     quotas_owned: bool = true,
     pricing: assembly.PricingSnapshot,
     pricing_owned: bool = true,
+    grants: assembly.GrantSnapshot,
+    grants_owned: bool = true,
 
     pub fn deinit(self: *Catalog, allocator: Allocator) void {
         if (self.dispatch_owned) {
@@ -55,6 +57,7 @@ pub const Catalog = struct {
         if (self.groups_owned) self.groups.deinit();
         if (self.quotas_owned) self.quotas.deinit();
         if (self.pricing_owned) self.pricing.deinit();
+        if (self.grants_owned) self.grants.deinit();
     }
 
     /// 从线上形状构造快照。渠道、路由单元、组、用户、token 与配额记录按值
@@ -79,6 +82,8 @@ pub const Catalog = struct {
         errdefer quotas.deinit();
         var pricing = assembly.PricingSnapshot.init(allocator);
         errdefer pricing.deinit();
+        var grants = assembly.GrantSnapshot.init(allocator);
+        errdefer grants.deinit();
 
         try moveChannels(allocator, snapshot, &wire.channels);
         try moveUnits(allocator, snapshot, &wire.units);
@@ -109,6 +114,8 @@ pub const Catalog = struct {
             };
         }
 
+        try moveGrants(allocator, &grants, &wire.grants);
+
         return .{
             .dispatch = snapshot,
             .tokens = tokens,
@@ -116,9 +123,90 @@ pub const Catalog = struct {
             .groups = groups,
             .quotas = quotas,
             .pricing = pricing,
+            .grants = grants,
         };
     }
 };
+
+/// 把线上 Grant 记录移入快照；成功转移的记录从源切片裁掉，
+/// 因此调用方随后的 `CatalogWire.deinit` 仍然安全。
+fn moveGrants(allocator: Allocator, grants: *assembly.GrantSnapshot, slice: *[]control_wire.GrantWire) !void {
+    const allocated = slice.*;
+    errdefer {
+        for (slice.*) |*record| record.deinit(allocator);
+        allocator.free(allocated);
+        slice.* = &.{};
+    }
+
+    var moved: usize = 0;
+    while (moved < allocated.len) {
+        const record = allocated[moved];
+        var prices = try allocator.alloc(assembly.GrantPrice, record.prices.len);
+        var prices_built: usize = 0;
+        errdefer {
+            for (prices[0..prices_built]) |*price| price.deinit(allocator);
+            allocator.free(prices);
+        }
+        for (record.prices, 0..) |price, index| {
+            prices[index] = .{
+                .model_pattern = try allocator.dupe(u8, price.model_pattern),
+                .price = .{
+                    .input_per_m = price.input_per_m,
+                    .output_per_m = price.output_per_m,
+                    .cache_per_m = price.cache_per_m,
+                },
+                .multiplier = price.multiplier,
+            };
+            prices_built += 1;
+        }
+
+        var budgets = try allocator.alloc(assembly.GrantBudget, record.budgets.len);
+        var budgets_built: usize = 0;
+        errdefer {
+            for (budgets[0..budgets_built]) |*budget| budget.deinit(allocator);
+            allocator.free(budgets);
+        }
+        for (record.budgets, 0..) |budget, index| {
+            budgets[index] = .{
+                .target = try allocator.dupe(u8, budget.target),
+                .unit = try allocator.dupe(u8, budget.unit),
+                .period = try allocator.dupe(u8, budget.period),
+                .limit_value = budget.limit_value,
+                .used_value = budget.used_value,
+            };
+            budgets_built += 1;
+        }
+
+        const access = try allocator.alloc([]const u8, record.access.len);
+        var access_built: usize = 0;
+        errdefer {
+            for (access[0..access_built]) |item| allocator.free(item);
+            allocator.free(access);
+        }
+        for (record.access, 0..) |item, index| {
+            access[index] = try allocator.dupe(u8, item);
+            access_built += 1;
+        }
+
+        try grants.upsert(try allocator.dupe(u8, record.user_key), .{
+            .key = try allocator.dupe(u8, record.key),
+            .user_key = try allocator.dupe(u8, record.user_key),
+            .product_key = try allocator.dupe(u8, record.product_key),
+            .priority = record.priority,
+            .granted_at = try allocator.dupe(u8, record.granted_at),
+            .expires_at = if (record.expires_at) |text| try allocator.dupe(u8, text) else null,
+            .access = access,
+            .prices = prices,
+            .budgets = budgets,
+        });
+
+        moved += 1;
+    }
+
+    for (allocated) |*record| record.deinit(allocator);
+    allocator.free(allocated);
+    slice.* = &.{};
+}
 
 /// 把一个已拥有元素的切片从尾部逐个移入目标；成功转移的元素从源长度中裁掉，
 /// 因此源切片只保留未转移的记录供调用方释放。

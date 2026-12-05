@@ -125,6 +125,12 @@ pub const GateCtx = struct {
     /// quota 闸门在准入时取得的预扣；整链通过时提升进 `RequestCtx.hold`，
     /// 后续闸门拒绝时由链释放。
     hold: ?gateway_core.Hold = null,
+    /// grant 闸门命中的权益键；非空时结算事件携带它并写回预算。
+    grant_key: ?[]const u8 = null,
+    /// 命中权益的商品价目行；quota 闸门优先用它估算成本。
+    grant_price: ?gateway_core.gate.PriceRow = null,
+    /// 命中权益的倍率。
+    grant_multiplier: f64 = 1.0,
 
     pub fn init(allocator: Allocator, request_meta: gateway_pipeline.RequestMeta) GateCtx {
         return .{ .allocator = allocator, .request_meta = request_meta };
@@ -324,6 +330,11 @@ pub const GateChain = struct {
         }
 
         try promoteToken(&gate_ctx, request);
+
+        if (gate_ctx.grant_key) |key| {
+            request.grant_key = key;
+            gate_ctx.grant_key = null;
+        }
 
         if (gate_ctx.hold) |hold| {
             request.hold = hold;

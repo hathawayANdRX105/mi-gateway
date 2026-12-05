@@ -64,11 +64,17 @@ pub const QuotaGate = struct {
         const group = gate_ctx.group orelse gateway_core.gate.pricing_baseline_group;
         const pricing_lease = self.pricing.acquire();
         defer pricing_lease.release();
-        var cost: i64 = if (pricing_lease.value.lookup(found.model, group)) |price|
+        // 命中权益时用商品价目行与它自己的倍率；否则走分组价目 + 组倍率。
+        var cost: i64 = if (gate_ctx.grant_price) |price|
+            estimateMaxOutputCost(&price, max_tokens)
+        else if (pricing_lease.value.lookup(found.model, group)) |price|
             estimateMaxOutputCost(&price, max_tokens)
         else
             0;
-        if (self.groups) |groups| {
+        if (gate_ctx.grant_key != null) {
+            const ratio = gate_ctx.grant_multiplier;
+            if (ratio != 1.0) cost = @intFromFloat(@ceil(@as(f64, @floatFromInt(cost)) * ratio));
+        } else if (self.groups) |groups| {
             const lease = groups.acquire();
             defer lease.release();
             const ratio = lease.value.multiplier(token.group);

@@ -50,6 +50,7 @@ pub fn buildGateChain(
     users: gateway_gate.UserSnapshotHandle,
     groups: gateway_gate.GroupSnapshotHandle,
     quota_gate: ?*gateway_gate.QuotaGate,
+    grant_gate: ?*gateway_gate.GrantGate,
     ledger: ?gateway_core.Ledger,
     parts: GateParts,
 ) Allocator.Error!*gateway_gate.GateChain {
@@ -83,6 +84,10 @@ pub fn buildGateChain(
     const group_gate = try allocator.create(gateway_gate.GroupModelGate);
     group_gate.* = gateway_gate.GroupModelGate.init(groups);
     _ = try chain.push(gateway_gate.GroupModelGate, group_gate);
+
+    // 权益闸门挂在组模型闸门之后做覆盖判定：命中则本次请求按 Grant 准入与计价，
+    // 未命中回落到原有的组路径（新旧双读）。
+    if (grant_gate) |grant| _ = try chain.push(gateway_gate.GrantGate, grant);
 
     // 配额位于组门禁之后、限流之前；只有携带价格表和结算链的形态才会获得它。
     if (shape == .relay) {

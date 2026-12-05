@@ -308,6 +308,7 @@ pub const ForwardStage = struct {
                 forwarded.status,
                 null,
                 null,
+                request.grant_key orelse "",
             );
             settle.sink.submit(&event);
             if (request.hold) |*hold| {

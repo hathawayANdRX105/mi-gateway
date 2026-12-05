@@ -275,6 +275,10 @@ pub fn assemble(
     catalog.quotas_owned = false;
     errdefer quota_cell.deinit();
 
+    const grant_cell = try assembly.SharedSnapshot(assembly.GrantSnapshot).init(snapshot_allocator, catalog.grants);
+    catalog.grants_owned = false;
+    errdefer grant_cell.deinit();
+
     const state = assembly.State{
         .dispatch = catalog.dispatch,
         .token_snapshot = token_cell,
@@ -282,6 +286,7 @@ pub fn assemble(
         .group_snapshot = group_cell,
         .pricing_snapshot = pricing_cell,
         .quota_snapshot = quota_cell,
+        .grant_snapshot = grant_cell,
     };
     catalog.dispatch_owned = false;
 
@@ -305,6 +310,9 @@ pub fn assemble(
     quota_gate.* = assembly.QuotaGate.init(quota_cell, pricing_cell, ledger_port);
     _ = quota_gate.withGroups(group_cell);
 
+    const grant_gate = try snapshot_allocator.create(assembly.GrantGate);
+    grant_gate.* = assembly.GrantGate.init(grant_cell);
+
     const gateway = try snapshot_allocator.create(assembly.Gateway);
     gateway.* = try assembly.GatewayBuilder.relay(snapshot_allocator, .{
         .config = assemblyConfig(cfg),
@@ -314,6 +322,7 @@ pub fn assemble(
             .proxy_snapshot = .{},
             .state = state,
             .quota_gate = quota_gate,
+            .grant_gate = grant_gate,
             .settle = .{
                 .price_table = price_adapter.table(),
                 .sink = sink.sink(),

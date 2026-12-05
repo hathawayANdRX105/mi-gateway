@@ -719,6 +719,198 @@ pub fn SharedSnapshot(comptime T: type) type {
         }
     };
 }
+/// 一条预算快照（发放时从商品限额复制）。
+pub const GrantBudget = struct {
+    target: []const u8,
+    unit: []const u8,
+    period: []const u8,
+    limit_value: i64,
+    used_value: i64,
+
+    pub fn deinit(self: *const GrantBudget, allocator: Allocator) void {
+        allocator.free(self.target);
+        allocator.free(self.unit);
+        allocator.free(self.period);
+    }
+};
+
+/// 一行商品价目（内部单位/M）与倍率。
+pub const GrantPrice = struct {
+    model_pattern: []const u8,
+    price: PriceRow,
+    multiplier: f64 = 1.0,
+
+    pub fn deinit(self: *const GrantPrice, allocator: Allocator) void {
+        allocator.free(self.model_pattern);
+    }
+};
+
+/// 用户持有的一次发放实例。
+pub const GrantEntry = struct {
+    key: []const u8,
+    user_key: []const u8,
+    product_key: []const u8,
+    priority: i64 = 0,
+    granted_at: []const u8,
+    expires_at: ?[]const u8 = null,
+    access: []const []const u8 = &.{},
+    prices: []GrantPrice = &.{},
+    budgets: []GrantBudget = &.{},
+
+    pub fn deinit(self: *const GrantEntry, allocator: Allocator) void {
+        allocator.free(self.key);
+        allocator.free(self.user_key);
+        allocator.free(self.product_key);
+        allocator.free(self.granted_at);
+        if (self.expires_at) |text| allocator.free(text);
+        for (self.access) |item| allocator.free(item);
+        if (self.access.len != 0) allocator.free(self.access);
+        for (self.prices) |*price| price.deinit(allocator);
+        if (self.prices.len != 0) allocator.free(self.prices);
+        for (self.budgets) |*budget| budget.deinit(allocator);
+        if (self.budgets.len != 0) allocator.free(self.budgets);
+    }
+};
+
+/// 按用户索引的权益快照；候选解析是纯内存线性扫描（单用户权益数量很小）。
+pub const GrantSnapshot = struct {
+    allocator: Allocator,
+    lock: SpinLock = .{},
+    by_user: std.StringHashMap(std.ArrayListUnmanaged(GrantEntry)),
+
+    pub fn init(allocator: Allocator) GrantSnapshot {
+        return .{ .allocator = allocator, .by_user = std.StringHashMap(std.ArrayListUnmanaged(GrantEntry)).init(allocator) };
+    }
+
+    pub fn deinit(self: *GrantSnapshot) void {
+        var iterator = self.by_user.iterator();
+        while (iterator.next()) |entry| {
+            self.allocator.free(entry.key_ptr.*);
+            for (entry.value_ptr.items) |*grant| grant.deinit(self.allocator);
+            entry.value_ptr.deinit(self.allocator);
+        }
+        self.by_user.deinit();
+    }
+
+    /// 插入一条权益（接管 `entry` 与 `user_key` 的所有权）。
+    pub fn upsert(self: *GrantSnapshot, user_key: []const u8, entry: GrantEntry) Allocator.Error!void {
+        self.lock.lock();
+        defer self.lock.unlock();
+
+        const gop = try self.by_user.getOrPut(user_key);
+        if (!gop.found_existing) {
+            gop.key_ptr.* = user_key;
+            gop.value_ptr.* = .empty;
+        } else {
+            self.allocator.free(user_key);
+        }
+        try gop.value_ptr.append(self.allocator, entry);
+    }
+
+    /// 解析结果：命中 / 全部候选预算耗尽 / 无候选。
+    pub const Resolution = union(enum) {
+        found: Resolved,
+        exhausted,
+        none,
+    };
+
+    pub const Resolved = struct {
+        key: []const u8,
+        price: ?PriceRow = null,
+        multiplier: f64 = 1.0,
+    };
+
+    /// 候选 = Access 命中的权益 → priority 最高、平级最近发放；
+    /// 命中预算耗尽的候选降级到下一条；全部耗尽返回 `.exhausted`。
+    pub fn resolve(self: *GrantSnapshot, user_key: []const u8, model: []const u8) Resolution {
+        self.lock.lock();
+        defer self.lock.unlock();
+
+        const list = self.by_user.getPtr(user_key) orelse return .none;
+
+        var best: ?*const GrantEntry = null;
+        var saw_candidate = false;
+        for (list.items) |*grant| {
+            if (!accessAllows(grant.access, model)) continue;
+            saw_candidate = true;
+            if (!budgetsPermit(grant.budgets, model)) continue;
+            if (best) |current| {
+                if (grant.priority > current.priority or
+                    (grant.priority == current.priority and std.mem.order(u8, grant.granted_at, current.granted_at) == .gt))
+                {
+                    best = grant;
+                }
+            } else {
+                best = grant;
+            }
+        }
+
+        if (best) |grant| {
+            return .{ .found = .{
+                .key = grant.key,
+                .price = matchPrice(grant.prices, model),
+                .multiplier = matchMultiplier(grant.prices, model),
+            } };
+        }
+        if (saw_candidate) return .exhausted;
+        return .none;
+    }
+};
+
+/// Access 白名单：空 = 不限制；pattern 支持尾部 `*` 通配。
+pub fn accessAllows(access: []const []const u8, model: []const u8) bool {
+    if (access.len == 0) return true;
+    for (access) |pattern| {
+        // 资源串可以带 `model:` 命名空间前缀，匹配时剥掉。
+        const prefix = "model:";
+        const bare = if (std.mem.startsWith(u8, pattern, prefix)) pattern[prefix.len..] else pattern;
+        if (matchModelPublic(bare, model)) return true;
+    }
+    return false;
+}
+
+/// 精确或尾部 `*` 前缀匹配。
+pub fn matchModelPublic(pattern: []const u8, name: []const u8) bool {
+    if (std.mem.eql(u8, pattern, name)) return true;
+    if (pattern.len > 0 and pattern[pattern.len - 1] == '*') {
+        return std.mem.startsWith(u8, name, pattern[0 .. pattern.len - 1]);
+    }
+    return false;
+}
+
+/// 预算判定：命中的每条预算都必须仍有余额（AND 语义）。
+pub fn budgetsPermit(budgets: []const GrantBudget, model: []const u8) bool {
+    for (budgets) |budget| {
+        if (!budgetTargetMatches(budget.target, model)) continue;
+        if (budget.used_value >= budget.limit_value) return false;
+    }
+    return true;
+}
+
+fn budgetTargetMatches(target: []const u8, model: []const u8) bool {
+    if (target.len == 0) return true;
+    const prefix = "model:";
+    if (std.mem.startsWith(u8, target, prefix)) return matchModelPublic(target[prefix.len..], model);
+    if (std.mem.eql(u8, target, "*")) return true;
+    return std.mem.eql(u8, target, model);
+}
+
+fn matchPrice(prices: []const GrantPrice, model: []const u8) ?PriceRow {
+    for (prices) |price| {
+        if (matchModelPublic(price.model_pattern, model)) return price.price;
+    }
+    return null;
+}
+
+fn matchMultiplier(prices: []const GrantPrice, model: []const u8) f64 {
+    for (prices) |price| {
+        if (matchModelPublic(price.model_pattern, model)) return price.multiplier;
+    }
+    return 1.0;
+}
+
+pub const GrantSnapshotHandle = *SharedSnapshot(GrantSnapshot);
+
 pub const TokenSnapshotHandle = *SharedSnapshot(TokenSnapshot);
 pub const UserSnapshotHandle = *SharedSnapshot(UserSnapshot);
 pub const PricingSnapshotHandle = *SharedSnapshot(PricingSnapshot);

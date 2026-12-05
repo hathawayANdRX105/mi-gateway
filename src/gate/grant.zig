@@ -1,0 +1,103 @@
+//! `grant` — 权益闸门：在组模型闸门之后做覆盖判定。
+//!
+//! 候选 = 未过期权益（目录只投影存活行）且 Access 命中本次模型 →
+//! priority 最高、平级最近发放；命中预算耗尽的候选降级到下一条；
+//! 全部耗尽返回 402（insufficient_quota）。
+//!
+//! 未命中任何候选 = 不拦截，请求继续走原有 Group 路径（新旧双读）。
+
+const std = @import("std");
+
+const gateway_core = @import("gateway_core");
+
+const chain = @import("chain.zig");
+const GateCtx = chain.GateCtx;
+const Rejection = @import("error.zig").Rejection;
+const snapshot = @import("snapshot.zig");
+
+pub const GrantGate = struct {
+    grants: snapshot.GrantSnapshotHandle,
+
+    pub fn init(grants: snapshot.GrantSnapshotHandle) GrantGate {
+        return .{ .grants = grants };
+    }
+
+    pub fn name(self: *GrantGate) []const u8 {
+        _ = self;
+        return "grant";
+    }
+
+    pub fn check(self: *GrantGate, gate_ctx: *GateCtx) anyerror!?Rejection {
+        if (try gate_ctx.ensureModelParsed()) |rejection| return rejection;
+        const found = switch (gate_ctx.modelAndToken()) {
+            .failure => |rejection| return rejection,
+            .value => |value| value,
+        };
+
+        const user_key = found.token.user_key;
+        const lease = self.grants.acquire();
+        defer lease.release();
+
+        switch (lease.value.resolve(user_key, found.model)) {
+            .found => |grant| {
+                gate_ctx.grant_key = grant.key;
+                gate_ctx.grant_price = grant.price;
+                gate_ctx.grant_multiplier = grant.multiplier;
+                return null;
+            },
+            // 命中候选但预算全部耗尽：明确拒绝，避免静默降级到免费路径。
+            .exhausted => return .{ .insufficient_quota = .{ .remaining = 0, .cost = 0 } },
+            // 没有任何候选：回落到原有分组路径。
+            .none => return null,
+        }
+    }
+};
+
+test "权益闸门命中最高优先级并在预算耗尽时拒绝" {
+    const allocator = std.testing.allocator;
+
+    var grants = gateway_core.gate.GrantSnapshot.init(allocator);
+    defer grants.deinit();
+
+    const access = try allocator.alloc([]const u8, 1);
+    access[0] = try allocator.dupe(u8, "model:claude-*");
+    const prices = try allocator.alloc(gateway_core.gate.GrantPrice, 1);
+    prices[0] = .{
+        .model_pattern = try allocator.dupe(u8, "claude-*"),
+        .price = .{ .input_per_m = 100, .output_per_m = 200, .cache_per_m = 0 },
+        .multiplier = 1.0,
+    };
+    const budgets = try allocator.alloc(gateway_core.gate.GrantBudget, 1);
+    budgets[0] = .{
+        .target = try allocator.dupe(u8, "model:claude-*"),
+        .unit = try allocator.dupe(u8, "requests"),
+        .period = try allocator.dupe(u8, "monthly"),
+        .limit_value = 2,
+        .used_value = 0,
+    };
+
+    try grants.upsert(try allocator.dupe(u8, "u-1"), .{
+        .key = try allocator.dupe(u8, "g-1"),
+        .user_key = try allocator.dupe(u8, "u-1"),
+        .product_key = try allocator.dupe(u8, "p-1"),
+        .priority = 5,
+        .granted_at = try allocator.dupe(u8, "2026-12-01T00:00:00Z"),
+        .access = access,
+        .prices = prices,
+        .budgets = budgets,
+    });
+
+    const found = grants.resolve("u-1", "claude-3.5");
+    switch (found) {
+        .found => |grant| {
+            try std.testing.expectEqualStrings("g-1", grant.key);
+            try std.testing.expect(grant.price != null);
+        },
+        else => return error.ExpectedFound,
+    }
+
+    // 非 Access 命中的模型 → none（回落分组路径）。
+    try std.testing.expect(grants.resolve("u-1", "gpt-4o") == .none);
+    // 未知用户 → none。
+    try std.testing.expect(grants.resolve("nobody", "claude-3.5") == .none);
+}

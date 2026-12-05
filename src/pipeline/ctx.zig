@@ -259,6 +259,8 @@ pub const RequestCtx = struct {
     streamed: StreamedAccum = .{},
     stage_error: ?@import("stage.zig").StageError = null,
     hold: ?gateway_core.Hold = null,
+    /// 命中的权益键；非空时结算事件携带它并写回预算。
+    grant_key: ?[]const u8 = null,
     drop_guards: DropGuards = .empty,
 
     pub fn init(allocator: Allocator, request: RequestMeta) RequestCtx {

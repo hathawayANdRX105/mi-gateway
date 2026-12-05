@@ -21,6 +21,8 @@ pub const UsageEvent = struct {
     route_unit_key: []const u8,
     /// 生效分组（路由的权威口径：胜出候选的 `RouteUnitRecord.group`；在结算点填入）。
     group_id: []const u8 = "",
+    /// 命中的权益键；空表示未走 Grant。
+    grant_key: []const u8 = "",
     public_model: []const u8,
     upstream_model: []const u8,
     prompt_tokens: u64,
@@ -55,6 +57,7 @@ pub const UsageEvent = struct {
         records.free(allocator, self.channel_key);
         records.free(allocator, self.route_unit_key);
         records.free(allocator, self.group_id);
+        records.free(allocator, self.grant_key);
         records.free(allocator, self.public_model);
         records.free(allocator, self.upstream_model);
         records.freeOpt(allocator, self.error_message);
@@ -68,6 +71,7 @@ pub const UsageEvent = struct {
             .channel_key = "",
             .route_unit_key = "",
             .group_id = "",
+            .grant_key = "",
             .public_model = "",
             .upstream_model = "",
             .prompt_tokens = self.prompt_tokens,
@@ -90,6 +94,7 @@ pub const UsageEvent = struct {
         out.channel_key = try records.dupe(allocator, self.channel_key);
         out.route_unit_key = try records.dupe(allocator, self.route_unit_key);
         out.group_id = try records.dupe(allocator, self.group_id);
+        out.grant_key = try records.dupe(allocator, self.grant_key);
         out.public_model = try records.dupe(allocator, self.public_model);
         out.upstream_model = try records.dupe(allocator, self.upstream_model);
         out.error_message = try records.dupeOpt(allocator, self.error_message);
@@ -169,6 +174,9 @@ pub const UsageEvent = struct {
         if (records.jsonGetString(object, "groupId")) |group| {
             out.group_id = try records.dupe(allocator, group);
         }
+        if (records.jsonGetString(object, "grantKey")) |grant| {
+            out.grant_key = try records.dupe(allocator, grant);
+        }
         out.public_model = try records.dupe(allocator, records.jsonGetString(object, "publicModel") orelse
             return records.failOutcome(UsageEvent, allocator, "field `publicModel`: expected a string", .{}));
         out.upstream_model = try records.dupe(allocator, records.jsonGetString(object, "upstreamModel") orelse
@@ -196,6 +204,8 @@ pub const UsageEvent = struct {
         try jw.write(self.route_unit_key);
         try jw.objectField("groupId");
         try jw.write(self.group_id);
+        try jw.objectField("grantKey");
+        try jw.write(self.grant_key);
         try jw.objectField("publicModel");
         try jw.write(self.public_model);
         try jw.objectField("upstreamModel");

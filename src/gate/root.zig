@@ -41,6 +41,7 @@ pub const concurrency = @import("concurrency.zig");
 /// Rust 的 `error` 模块；`error` 是 Zig 关键字，故用引号标识符保留原名。
 pub const errors = @import("error.zig");
 pub const graylist = @import("graylist.zig");
+pub const grant = @import("grant.zig");
 pub const model = @import("model.zig");
 pub const quota = @import("quota.zig");
 pub const ratelimit = @import("ratelimit.zig");
@@ -72,6 +73,7 @@ pub const GrayListState = graylist.GrayListState;
 pub const streak_window = graylist.streak_window;
 
 pub const GroupModelGate = model.GroupModelGate;
+pub const GrantGate = grant.GrantGate;
 pub const ModelGate = model.ModelGate;
 pub const ModelParseGate = model.ModelParseGate;
 
@@ -92,6 +94,7 @@ pub const PriceRow = snapshot.PriceRow;
 pub const PricingSnapshot = snapshot.PricingSnapshot;
 pub const QuotaSnapshot = snapshot.QuotaSnapshot;
 pub const GroupSnapshotHandle = snapshot.GroupSnapshotHandle;
+pub const GrantSnapshotHandle = snapshot.GrantSnapshotHandle;
 pub const IpPolicyHandle = snapshot.IpPolicyHandle;
 pub const PricingSnapshotHandle = snapshot.PricingSnapshotHandle;
 pub const QuotaSnapshotHandle = snapshot.QuotaSnapshotHandle;
