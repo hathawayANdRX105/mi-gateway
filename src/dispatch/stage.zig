@@ -173,7 +173,7 @@ const test_dispatch_tests_assemble = struct {
     /// `protocol_bridge.stage.ProtocolBridgeStage` 的成功路径相同。
     const MockProtocolBridgeStage = struct {
         pub fn name(_: *MockProtocolBridgeStage) []const u8 {
-            return "protocol-bridge";
+            return "protocol_bridge";
         }
 
         pub fn handle(_: *MockProtocolBridgeStage, ctx: *gateway_pipeline_ct.RequestCtx) anyerror!gateway_pipeline_ct.StageRunOutcome {

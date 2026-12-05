@@ -102,7 +102,7 @@ pub fn typeNameForStatus(status: u16) []const u8 {
 
 /// 归一化错误 —— 内部流转与对外暴露的唯一错误协议。
 ///
-/// 由 forward 的上游分类产出；派发状态机用它决定重试/换候选，protocol-bridge
+/// 由 forward 的上游分类产出；派发状态机用它决定重试/换候选，protocol_bridge
 /// 把它映射成各协议的错误形状。跨 crate 共享，所以住在契约层。
 ///
 /// 所有权：`message` 借用；需要长期持有时用 [`NormalizedError.dupe`]。

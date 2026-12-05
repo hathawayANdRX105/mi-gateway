@@ -338,7 +338,7 @@ fn cooldownSecs(retry_after_ms: u64) ?u64 {
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol-bridge/tests/error_mapping.zig ----
+// ---- 合并自 protocol_bridge/tests/error_mapping.zig ----
 const test_protocol_bridge_tests_error_mapping = struct {
     // 各协议错误形状的行为测试。
     //

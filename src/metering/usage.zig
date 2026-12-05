@@ -2,7 +2,7 @@
 //! 路径的唯一归属。每个厂商键集只保留一个读取器，避免新方言只教给一条路径、另一条
 //! 静默地继续报告“无 usage”。
 //!
-//! `protocol-bridge` 拥有方言转换（IR ↔ 厂商负载）；计量只从上游回复里读 usage 键，
+//! `protocol_bridge` 拥有方言转换（IR ↔ 厂商负载）；计量只从上游回复里读 usage 键，
 //! 从不改写它们。
 //!
 //! 与 `gateway_protocol_bridge::gemini::gemini_finish_reason` 的名字重叠是刻意的：

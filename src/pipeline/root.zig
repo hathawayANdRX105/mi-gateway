@@ -1,4 +1,4 @@
-//! `gateway-pipeline` —— gate、dispatch、forward 与 protocol-bridge 共享的编排核心。
+//! `gateway-pipeline` —— gate、dispatch、forward 与 protocol_bridge 共享的编排核心。
 //! 它从不导入具体的阶段 crate。
 
 const std = @import("std");

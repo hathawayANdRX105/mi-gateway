@@ -471,7 +471,7 @@ fn completedEvents(allocator: Allocator, event: Value, truncated: bool) Allocato
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol-bridge/tests/responses.zig ----
+// ---- 合并自 protocol_bridge/tests/responses.zig ----
 const test_protocol_bridge_tests_responses = struct {
     // `OpenAI` Responses 编解码器的行为测试。
     //

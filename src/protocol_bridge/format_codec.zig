@@ -298,7 +298,7 @@ pub const FormatRegistry = struct {
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol-bridge/tests/format_codec.zig ----
+// ---- 合并自 protocol_bridge/tests/format_codec.zig ----
 const test_protocol_bridge_tests_format_codec = struct {
     // `FormatRegistry` 两跳路由行为测试：方向隔离、零转换透传、未注册错误、
     // 每条流的编码器状态隔离。
@@ -620,7 +620,7 @@ test {
     std.testing.refAllDecls(test_protocol_bridge_tests_format_codec);
 }
 
-// ---- 合并自 protocol-bridge/tests/registry_defaults.zig ----
+// ---- 合并自 protocol_bridge/tests/registry_defaults.zig ----
 const test_protocol_bridge_tests_registry_defaults = struct {
     // 四格式编解码器经注册表组合的集成测试。
     //
