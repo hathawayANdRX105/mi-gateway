@@ -975,7 +975,7 @@ pub fn eventIndex(raw: ?i64) u32 {
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol_bridge/tests/ir.zig ----
+// ---- 合并自 protocol-bridge/tests/ir.zig ----
 const test_protocol_bridge_tests_ir = struct {
     // IR 模块行为测试：无损往返、逃生舱、`skip_serializing_if`、带标签形状。
 

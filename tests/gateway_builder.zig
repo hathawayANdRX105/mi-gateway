@@ -81,5 +81,5 @@ test "builder 默认链只保留门禁、转发和协议桥" {
 
     try std.testing.expectEqual(@as(usize, 3), gateway.pipeline.len());
     try std.testing.expectEqualStrings("forward", gateway.pipeline.stages.items[1].name());
-    try std.testing.expectEqualStrings("protocol_bridge", gateway.pipeline.stages.items[2].name());
+    try std.testing.expectEqualStrings("protocol-bridge", gateway.pipeline.stages.items[2].name());
 }

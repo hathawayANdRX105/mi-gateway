@@ -48,7 +48,7 @@ pub const ProtocolBridgeStage = struct {
     }
 
     pub fn name(_: *const ProtocolBridgeStage) []const u8 {
-        return "protocol_bridge";
+        return "protocol-bridge";
     }
 
     pub fn handle(self: *ProtocolBridgeStage, request: *ctx.RequestCtx) anyerror!StageRunOutcome {
@@ -65,7 +65,7 @@ pub const ProtocolBridgeStage = struct {
 
         // 正常路径：forward 已把上游响应转成入站格式写入 ctx.upstream，这里只打包。
         const upstream = request.upstream orelse return .{ .failure = .{
-            .internal = "protocol_bridge: no upstream response and no error to map",
+            .internal = "protocol-bridge: no upstream response and no error to map",
         } };
 
         // 取走上游响应后清空槽位，正文所有权随之转交给 HTTP 响应。

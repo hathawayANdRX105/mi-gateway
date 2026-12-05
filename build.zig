@@ -96,7 +96,7 @@ pub fn build(b: *std.Build) void {
         },
     });
     const gateway_protocol_bridge = b.addModule("gateway_protocol_bridge", .{
-        .root_source_file = b.path("src/protocol_bridge/root.zig"),
+        .root_source_file = b.path("src/protocol-bridge/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{

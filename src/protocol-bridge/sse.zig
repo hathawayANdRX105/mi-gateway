@@ -354,7 +354,7 @@ fn safeEventName(kind: []const u8) []const u8 {
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol_bridge/tests/sse_scanner.zig ----
+// ---- 合并自 protocol-bridge/tests/sse_scanner.zig ----
 const test_protocol_bridge_tests_sse_scanner = struct {
     // SSE 扫描器行为测试：逐字节透传、事件边界、水位冲刷。
 

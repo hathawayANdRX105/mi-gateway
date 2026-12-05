@@ -1,5 +1,5 @@
 //! 上游寻址、提供商认证、通道请求头策略以及客户端请求头过滤。
-//! 协议请求体转换仍由 `protocol_bridge` 负责。
+//! 协议请求体转换仍由 `protocol-bridge` 负责。
 
 const std = @import("std");
 const gateway_core = @import("gateway_core");
@@ -31,7 +31,7 @@ pub const PreparedRequest = struct {
 
 /// 渠道 `provider_type` 归一后的协议族。
 ///
-/// 别名集合必须与 `protocol_bridge` 的 `Protocol.fromProviderType` 保持一致：
+/// 别名集合必须与 `protocol-bridge` 的 `Protocol.fromProviderType` 保持一致：
 /// `anthropic`/`claude`、`google`/`gemini`、
 /// `openai-resp`/`openai-responses`/`responses`。空值在桥接侧等同 `openai`，
 /// 这里也按 `openai` 处理，避免“转换按 OpenAI、寻址按透传”的错配。

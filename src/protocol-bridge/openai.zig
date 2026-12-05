@@ -1017,7 +1017,7 @@ const OpenAiStreamEncoder = struct {
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol_bridge/tests/openai.zig ----
+// ---- 合并自 protocol-bridge/tests/openai.zig ----
 const test_protocol_bridge_tests_openai = struct {
     // `OpenAI` Chat Completions 编解码器的行为测试。
     //

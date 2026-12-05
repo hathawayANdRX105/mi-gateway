@@ -828,7 +828,7 @@ pub fn codec() format_codec.FormatCodec {
 
 const __colocated_test_namespace = @This();
 
-// ---- 合并自 protocol_bridge/tests/gemini.zig ----
+// ---- 合并自 protocol-bridge/tests/gemini.zig ----
 const test_protocol_bridge_tests_gemini = struct {
     // Gemini codec_ct 的行为测试。
     //
