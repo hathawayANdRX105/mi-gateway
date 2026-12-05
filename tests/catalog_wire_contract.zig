@@ -32,6 +32,7 @@ test "目录 golden fixture 解析计数与代表性字段" {
             try std.testing.expectEqual(@as(usize, 1), owned.tokens.len);
             try std.testing.expectEqual(@as(usize, 1), owned.quotas.len);
             try std.testing.expectEqual(@as(usize, 1), owned.prices.len);
+            try std.testing.expectEqual(@as(usize, 1), owned.grants.len);
 
             try std.testing.expectEqualStrings("demo-channel", owned.channels[0].name);
             try std.testing.expectEqualStrings("demo-group", owned.groups[0].name);
@@ -43,6 +44,9 @@ test "目录 golden fixture 解析计数与代表性字段" {
             try std.testing.expect(owned.tokens[0].record.unlimited_quota);
             try std.testing.expectEqual(@as(i64, 999999), owned.quotas[0].remaining);
             try std.testing.expectApproxEqAbs(@as(f64, 500_000.0), owned.prices[0].output_per_m, 1e-6);
+            try std.testing.expectEqualStrings("grant-demo-001", owned.grants[0].key);
+            try std.testing.expectEqual(@as(i64, 5), owned.grants[0].priority);
+            try std.testing.expectEqual(@as(i64, 100), owned.grants[0].budgets[0].limit_value);
         },
     }
 }

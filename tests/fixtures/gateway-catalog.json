@@ -3,7 +3,7 @@
     {
       "meta": {
         "key": "ch-demo-001",
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -12,11 +12,17 @@
       "providerType": "openai",
       "baseUrl": "https://upstream.example.com/v1",
       "keys": [
-        { "index": 0, "secret": "sk-demo-fake-not-a-real-key", "rpmLimit": 60 }
+        {
+          "index": 0,
+          "secret": "sk-demo-fake-not-a-real-key",
+          "rpmLimit": 60
+        }
       ],
       "maxConcurrency": 8,
       "status": 1,
-      "groups": ["demo-group"],
+      "groups": [
+        "demo-group"
+      ],
       "settings": {
         "priority": 0,
         "context_window": 0,
@@ -31,7 +37,7 @@
     {
       "meta": {
         "key": "ch-demo-001",
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -46,13 +52,18 @@
     }
   ],
   "groups": [
-    { "name": "demo-group", "enabled": true, "multiplier": 1.5, "allowedModels": [] }
+    {
+      "name": "demo-group",
+      "enabled": true,
+      "multiplier": 1.5,
+      "allowedModels": []
+    }
   ],
   "users": [
     {
       "meta": {
         "key": "user-demo-001",
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -75,7 +86,7 @@
       "record": {
         "meta": {
           "key": "tok-demo-001",
-          "schemaVersion": 1,
+          "schemaVersion": 2,
           "logicalVersion": 1,
           "origin": "center",
           "updatedAt": "2026-12-01T00:00:00Z"
@@ -95,9 +106,52 @@
     }
   ],
   "quotas": [
-    { "tokenKey": "tok-demo-001", "remaining": 999999 }
+    {
+      "tokenKey": "tok-demo-001",
+      "remaining": 999999
+    }
   ],
   "prices": [
-    { "model": "gpt-4o-mini", "group": "demo-group", "input_per_m": 250000.0, "output_per_m": 500000.0, "cache_per_m": 125000.0 }
+    {
+      "model": "gpt-4o-mini",
+      "group": "demo-group",
+      "input_per_m": 250000.0,
+      "output_per_m": 500000.0,
+      "cache_per_m": 125000.0
+    }
+  ],
+  "grants": [
+    {
+      "key": "grant-demo-001",
+      "userKey": "user-demo-001",
+      "productKey": "product-basic-model",
+      "priority": 5,
+      "grantedAt": "2026-12-01T00:00:00Z",
+      "expiresAt": null,
+      "access": [
+        "model:gpt-4o*"
+      ],
+      "prices": [
+        {
+          "modelPattern": "gpt-4o*",
+          "inputPerM": 250000.0,
+          "outputPerM": 500000.0,
+          "cachePerM": 125000.0,
+          "multiplier": 1.0
+        }
+      ],
+      "budgets": [
+        {
+          "target": "model:gpt-4o*",
+          "unit": "requests",
+          "period": "monthly",
+          "limitValue": 100,
+          "usedValue": 3,
+          "periodStart": "2026-12-01T00:00:00Z",
+          "windowSeconds": null,
+          "resetAt": null
+        }
+      ]
+    }
   ]
 }
