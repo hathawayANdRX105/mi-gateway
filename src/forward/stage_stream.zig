@@ -45,6 +45,7 @@ pub const ForwardStream = struct {
         ledger: ?gateway_core.Ledger,
         hold: ?gateway_core.Hold,
         group_ratio: f64,
+        grant_key: []const u8,
         started_ns: i128,
     ) Allocator.Error!*ForwardStream {
         const state = try allocator.create(ForwardStream);
@@ -72,6 +73,7 @@ pub const ForwardStream = struct {
         state.scanner.upstream_model = try allocator.dupe(u8, candidate.upstream_model);
         if (settle) |s| state.scanner.price_table = s.price_table;
         state.scanner.group_ratio = group_ratio;
+        state.scanner.grant_key = try allocator.dupe(u8, grant_key);
         state.channel_permit = channel_permit;
         state.global_permit = global_permit;
         state.token_handle = token_handle;

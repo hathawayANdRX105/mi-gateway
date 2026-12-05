@@ -240,6 +240,7 @@ pub const ForwardStage = struct {
                 self.ledger,
                 request.hold,
                 self.groupRatio(token.group),
+                request.grant_key orelse "",
                 started_ns,
             );
             slots.global_permit = null;
