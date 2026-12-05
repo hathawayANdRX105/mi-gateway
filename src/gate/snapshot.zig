@@ -16,7 +16,6 @@ const Allocator = std.mem.Allocator;
 
 const gateway_core = @import("gateway_core");
 const records = gateway_core.records;
-pub const GroupEntry = gateway_core.gate.GroupEntry;
 pub const PriceRow = gateway_core.gate.PriceRow;
 pub const PricingSnapshot = gateway_core.gate.PricingSnapshot;
 pub const QuotaSnapshot = gateway_core.gate.QuotaSnapshot;

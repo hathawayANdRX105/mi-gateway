@@ -1,8 +1,6 @@
 //! `model` — 闸门 5：模型白名单（`token.allowed_models`）+ 请求体
 //! `model/max_tokens` 解析。
 //!
-//! 同时承载 [`GroupModelGate`]：组级模型白名单（数据来自
-//! [`snapshot.GroupSnapshot`]），与 token 级 [`ModelGate`] 平行的附加闸门。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
