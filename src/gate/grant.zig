@@ -45,7 +45,7 @@ pub const GrantGate = struct {
                 gate_ctx.grant_multiplier = grant.multiplier;
                 return null;
             },
-            // 命中候选但预算全部耗尽：明确拒绝，避免静默降级到免费路径。
+            // 命中权益但预算耗尽：直接 402，不降级到下一优先级（组合降级属于业务层）。
             .exhausted => return .{ .insufficient_quota = .{ .remaining = 0, .cost = 0 } },
             // 没有任何候选：回落到原有分组路径。
             .none => return null,
@@ -102,6 +102,27 @@ test "权益闸门命中最高优先级并在预算耗尽时拒绝" {
         lease_items.items[0].budgets[0].used_value = 2;
         try std.testing.expect(grants.resolve("u-1", "claude-3.5") == .exhausted);
         lease_items.items[0].budgets[0].used_value = 0;
+    }
+
+    // 不降级：把这条权益的预算打满，即使存在更低优先级候选也返回 exhausted。
+    {
+        const items = grants.by_user.getPtr("u-1").?;
+        items.items[0].budgets[0].used_value = 2;
+        try std.testing.expect(grants.resolve("u-1", "claude-3.5") == .exhausted);
+
+        // 加一条低优先级、无预算的候选：仍然不得被选中（一对一，不降级）。
+        const access2 = try allocator.alloc([]const u8, 1);
+        access2[0] = try allocator.dupe(u8, "model:claude-*");
+        try grants.upsert(try allocator.dupe(u8, "u-1"), .{
+            .key = try allocator.dupe(u8, "g-2"),
+            .user_key = try allocator.dupe(u8, "u-1"),
+            .product_key = try allocator.dupe(u8, "p-2"),
+            .priority = 1,
+            .granted_at = try allocator.dupe(u8, "2026-12-02T00:00:00Z"),
+            .access = access2,
+        });
+        try std.testing.expect(grants.resolve("u-1", "claude-3.5") == .exhausted);
+        items.items[0].budgets[0].used_value = 0;
     }
 
     // 非 Access 命中的模型 → none（回落分组路径）。

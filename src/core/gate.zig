@@ -820,8 +820,14 @@ pub const GrantSnapshot = struct {
         multiplier: f64 = 1.0,
     };
 
-    /// 候选 = Access 命中的权益 → priority 最高、平级最近发放；
-    /// 命中预算耗尽的候选降级到下一条；全部耗尽返回 `.exhausted`。
+    /// 一对一判定：只取 Access 命中的最高优先级权益，由它单独决定本次请求。
+    ///
+    /// - `.found`     该权益预算足够 → 用它的价目与倍率
+    /// - `.exhausted` 该权益预算耗尽 → 402，**不降级**到下一优先级
+    /// - `.none`      没有任何权益命中这个模型 → 回落分组路径
+    ///
+    /// 不做的：跨权益的组合降级。那类"多权限谁来生效"的决策属于管理面投影
+    /// 与业务层，不在请求热路径里做优先级+预算的多轮扫描。
     pub fn resolve(self: *GrantSnapshot, user_key: []const u8, model: []const u8) Resolution {
         self.lock.lock();
         defer self.lock.unlock();
@@ -829,11 +835,8 @@ pub const GrantSnapshot = struct {
         const list = self.by_user.getPtr(user_key) orelse return .none;
 
         var best: ?*const GrantEntry = null;
-        var saw_candidate = false;
         for (list.items) |*grant| {
             if (!accessAllows(grant.access, model)) continue;
-            saw_candidate = true;
-            if (!budgetsPermit(grant.budgets, model)) continue;
             if (best) |current| {
                 if (grant.priority > current.priority or
                     (grant.priority == current.priority and std.mem.order(u8, grant.granted_at, current.granted_at) == .gt))
@@ -845,15 +848,14 @@ pub const GrantSnapshot = struct {
             }
         }
 
-        if (best) |grant| {
-            return .{ .found = .{
-                .key = grant.key,
-                .price = matchPrice(grant.prices, model),
-                .multiplier = matchMultiplier(grant.prices, model),
-            } };
-        }
-        if (saw_candidate) return .exhausted;
-        return .none;
+        const grant = best orelse return .none;
+        if (!budgetsPermit(grant.budgets, model)) return .exhausted;
+
+        return .{ .found = .{
+            .key = grant.key,
+            .price = matchPrice(grant.prices, model),
+            .multiplier = matchMultiplier(grant.prices, model),
+        } };
     }
 };
 
