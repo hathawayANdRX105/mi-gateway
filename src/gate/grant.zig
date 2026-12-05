@@ -96,6 +96,14 @@ test "权益闸门命中最高优先级并在预算耗尽时拒绝" {
         else => return error.ExpectedFound,
     }
 
+    // 预算耗尽：同一 Access 命中但 used >= limit → exhausted（网关回 402）。
+    {
+        const lease_items = grants.by_user.getPtr("u-1").?;
+        lease_items.items[0].budgets[0].used_value = 2;
+        try std.testing.expect(grants.resolve("u-1", "claude-3.5") == .exhausted);
+        lease_items.items[0].budgets[0].used_value = 0;
+    }
+
     // 非 Access 命中的模型 → none（回落分组路径）。
     try std.testing.expect(grants.resolve("u-1", "gpt-4o") == .none);
     // 未知用户 → none。
