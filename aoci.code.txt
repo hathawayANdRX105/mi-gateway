@@ -32,7 +32,7 @@ dispatch.zig[CG5M]: F:派发词汇，管理面与派发引擎共享。 | R:- | A
 egress.zig[CG5T]: F:出站超时词汇，管理面与转发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/egress.zig; keep call sites aligned with it.
 error.zig[CG5M]: F:# error — 跨面共享的错误码表 | R:- | A:typeNameForStatus,classifyHttpStatus | S:Authoritative behavior is in src/core/error.zig; keep call sites aligned with it.
 failure_scope.zig[CG5S]: F:P1-B 渠道相关性分类：401/403（凭据）与 404（本渠道缺该模型）换渠道可能成功 | R:- | A:classifyChannelScope,isContextOverflow | S:Authoritative behavior is in src/core/failure_scope.zig; keep call sites aligned with it.
-gate.zig[CG9L]: F:共享核心词汇：快照类型、计价行、预扣账本与 SharedSnapshot 泛型。 | R:code:src/gate/quota.zig | A:GrantSnapshot,GrantGate,PriceRow | S:GrantSnapshot 按用户索引存活权益并解析候选（Access 命中→优先级→最近发放）；预算耗尽返回 exhausted 以拒绝而非静默降级
+gate.zig[CG9L]: F:共享核心词汇：快照类型、计价行、预扣账本与 SharedSnapshot 泛型。 | R:code:src/gate/quota.zig | A:GrantSnapshot,GrantGate,PriceRow | S:GrantSnapshot 按用户索引权益并按 priority/最近发放取唯一候选；命中即由它单独决定，预算耗尽返回 exhausted，无匹配回落分组路径，不做跨权益降级
 health.zig[CG5M]: F:健康词汇，管理面与派发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/health.zig; keep call sites aligned with it.
 metering.zig[CG5M]: F:`metering` —— 管理面与计量引擎共享的结算词汇。 | R:- | A:- | S:Authoritative behavior is in src/core/metering.zig; keep call sites aligned with it.
 protocol.zig[CG5M]: F:入站协议词汇：客户端面协议种类，以及请求路径 → 识别出的 URL 形状。 | R:- | A:- | S:Authoritative behavior is in src/core/protocol.zig; keep call sites aligned with it.
@@ -93,7 +93,7 @@ rewrite.zig[CG5M]: F:P4 通道级请求体重写：inject 补默认值，drop �
 root.zig[AG6S]: F:gate 模块根：闸门模块地图与公开类型重导出。 | R:code:src/gate/grant.zig | A:GrantGate,GroupModelGate,QuotaGate | S:闸门按 auth/state/model/group/grant/quota/ratelimit/graylist 排列；grant 是组模型闸门后的覆盖判定
 snapshot.zig[CG5S]: F:快照数据源重导出：身份、额度、分组、权益与 SharedSnapshot 泛型。 | R:code:src/core/gate.zig | A:GrantSnapshotHandle,GroupSnapshotHandle | S:句柄是 *SharedSnapshot(T)，读租约期间值不会被 publish 释放
 state.zig[CG5M]: F:`state` — 闸门 2：状态闸门（启用 / 过期 / IP 白名单 / 用户禁用 / `auth_version`）。 | R:- | A:- | S:Authoritative behavior is in src/gate/state.zig; keep call sites aligned with it.
-grant.zig[DB7S]: F:权益闸门：在组模型闸门之后解析 Grant 候选并覆盖准入与计价。 | R:code:src/core/gate.zig,code:src/gate/chain.zig,code:src/gate/snapshot.zig | A:GrantGate | S:命中即写 grant_key 与商品价目；预算全耗尽返回 402；无候选回落组路径（新旧双读）
+grant.zig[DB7S]: F:权益闸门：命中唯一候选时覆盖准入与计价，否则回落分组路径。 | R:code:src/core/gate.zig,code:src/gate/chain.zig,code:src/gate/snapshot.zig | A:GrantGate | S:一对一判定：命中写 grant_key 与商品价目；预算耗尽直接 402；无候选回落组路径；组合降级不在热路径
 
 ===/<repository>/src/host/===
 control_client.zig[IN7L]: F:控制面客户端：拉取 CatalogWire、装配快照并异步回传用量。 | R:code:src/host/control_wire.zig,code:src/assembly/root.zig | A:Catalog.fromWire,Client,UsageSink | S:fromWire 把 grants 移入 GrantSnapshot 并裁空源切片，因此随后的 wire.deinit 安全；所有权标记防止双重释放
