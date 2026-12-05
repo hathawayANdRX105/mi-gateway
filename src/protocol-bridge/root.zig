@@ -16,7 +16,7 @@
 //! ## 职责
 //!
 //! - [`ir`] —— 提供方无关的中间表示（请求 / 响应 / 流事件），带未知字段逃生舱
-//! - [`format_codec`] —— [`FormatCodec`] / [`StreamEncoder`] trait 与
+//! - [`format_codec`] —— [`FormatCodec`] / [`StreamEncoder`] 接口与
 //!   [`FormatRegistry`] 中的两跳派发
 //! - [`openai`] / [`claude`] / [`gemini`] / [`responses`] —— 四种格式的单格式编解码器
 //! - [`adapter`] —— 共享词汇：[`Protocol`] 格式标识与 [`AdapterError`]

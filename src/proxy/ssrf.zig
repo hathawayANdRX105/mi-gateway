@@ -6,17 +6,15 @@
 //! IPv4-mapped IPv6（`::ffff:a.b.c.d`）会绕过 loopback 检查，必须拦截。
 //! CGNAT（100.64.0.0/10）是保留段，同样必须拦截。
 //!
-//! Rust 侧 `SsrfError` 是一个带 `Dns(String)` 变体的枚举；Zig 用错误集表达
-//! 前五个变体，`Dns` 只表达"没有可校验地址"（无 host / 空地址列表）——端口
-//! 搬到 Zig 后错误消息没有消费方，判定语义才是契约。
+//! 错误集即契约：`Dns` 只表达"没有可校验地址"（无 host / 空地址列表）——
+//! 错误消息没有消费方，判定语义才是契约。
 
 const std = @import("std");
 const IpAddress = std.Io.net.IpAddress;
 const Ip4Address = std.Io.net.Ip4Address;
 const Ip6Address = std.Io.net.Ip6Address;
 
-/// 保留地址被拒绝的方式。对应 Rust `enum SsrfError`（`Dns(String)` 折叠为
-/// `error.Dns`：消息内容不对任何调用方可见）。
+/// 保留地址被拒绝的方式；错误名即判定结果，消息内容不对任何调用方可见。
 pub const SsrfError = error{
     Loopback,
     PrivateIp,

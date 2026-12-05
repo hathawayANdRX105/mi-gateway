@@ -37,8 +37,7 @@ pub const ForwardStage = struct {
     settle: ?stream_mod.Settlement = null,
     /// 准入账本；结算时用实际成本对账预扣，而不是整笔退还。
     ledger: ?gateway_core.Ledger = null,
-    /// 组倍率快照；结算与准入必须使用同一个 effective group。
-    groups: ?gateway_gate.GroupSnapshotHandle = null,
+    /// 计价快照；结算与准入必须使用同一份价目。
     time_control: gateway_dispatch.RealTimeControl = .{},
 
     pub fn init(
@@ -83,25 +82,12 @@ pub const ForwardStage = struct {
         self.ledger = ledger;
         return self;
     }
-    pub fn withGroups(self: *ForwardStage, groups: gateway_gate.GroupSnapshotHandle) *ForwardStage {
-        self.groups = groups;
-        return self;
-    }
-
     pub fn name(_: *ForwardStage) []const u8 {
         return "forward";
     }
 
     pub fn stage(self: *ForwardStage) gateway_pipeline.Stage {
         return gateway_pipeline.Stage.from(ForwardStage, self);
-    }
-
-    fn groupRatio(self: *ForwardStage, group: []const u8) f64 {
-        const groups_handle = self.groups orelse return 1.0;
-        const lease = groups_handle.acquire();
-        defer lease.release();
-        const ratio = lease.value.multiplier(group);
-        return ratio;
     }
 
     pub fn handle(self: *ForwardStage, request: *gateway_pipeline.RequestCtx) anyerror!StageRunOutcome {
@@ -239,7 +225,8 @@ pub const ForwardStage = struct {
                 self.settle,
                 self.ledger,
                 request.hold,
-                self.groupRatio(token.group),
+                1.0,
+                request.grant_key orelse "",
                 started_ns,
             );
             slots.global_permit = null;
@@ -296,7 +283,7 @@ pub const ForwardStage = struct {
                 counts,
                 false,
                 token.group,
-                self.groupRatio(token.group),
+                1.0,
                 event_hold,
                 settle.price_table,
                 route.unit.channel_key,
@@ -308,6 +295,7 @@ pub const ForwardStage = struct {
                 forwarded.status,
                 null,
                 null,
+                request.grant_key orelse "",
             );
             settle.sink.submit(&event);
             if (request.hold) |*hold| {

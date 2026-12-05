@@ -11,25 +11,11 @@
 //! 计价住在 [`pricing`]；上游 usage 缺失时的估算住在 [`estimate`]。
 //!
 //! 应用侧与本引擎交换的两样东西 —— [`SettleSink`] 投递通道与 [`pricing.PriceTable`]
-//! 端口 —— 声明在 `gateway_core::metering` 并在此重导出，因此计费域实现它们时不必
+//! 端口 —— 声明在 `gateway_core.metering` 并在此重导出，因此计费域实现它们时不必
 //! 依赖本引擎。向 center 的 WAL 推送由 service/sync 驱动；本模块只“产出正确的事件”。
 //!
 //! 崩溃语义（明确的取舍）：预扣只活在内存里，崩溃即丢失 —— 可接受，因为
 //! `UsageEvent`（WAL）是权威计费来源；账面余额是 center 收敛后的 `used_quota`。
-//!
-//! ## 模块映射（Rust → Zig）
-//!
-//! | Rust 文件 | Zig 文件 |
-//! |---|---|
-//! | `calibration.rs` | [`calibration`] |
-//! | `estimate.rs` | [`estimate`] |
-//! | `ledger.rs` | [`ledger`] |
-//! | `pricing.rs` | [`pricing`] |
-//! | `scanner.rs` | [`scanner`] |
-//! | `settle.rs` | [`settle`] |
-//! | `usage.rs` | [`usage`] |
-//!
-//! 公开函数按 Zig 命名惯例使用 camelCase（`settleEvent` ↔ Rust `settle_event`）。
 
 const std = @import("std");
 

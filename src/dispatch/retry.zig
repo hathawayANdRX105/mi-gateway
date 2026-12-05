@@ -467,8 +467,6 @@ const test_dispatch_tests_budget = struct {
     // 0ms 真实时间），并通过 `cooled_ms` 断言是否发生过等待 —— 不进行真实
     // 睡眠。断言只针对确定性的最终状态（错误变体 /
     // 尝试次数 / `cooled_ms`），绝不针对容易抖动的量。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/budget.rs` 移植。
 
     const std_ct = @import("std");
 
@@ -940,18 +938,16 @@ const test_dispatch_tests_channel_downgrade = struct {
     // 所有可观察结果，而非接线）：
     // 1. 首个候选发生渠道级 4xx（401/403/404 形态 → `FatalButSwitchable`）→
     //    该候选进入排除集，第二个候选被选中并成功；health_ct 上报负载为
-    //    `Err(Fatal)`，即 `health_ct.classify` 的 Neutral 语义（不改 EWMA，不记
+    //    失败 `.fatal`，即 `health_ct.classify` 的 Neutral 语义（不改 EWMA，不记
     //    streak）。
     // 2. 单个候选发生请求级 4xx（400 形态 → `Fatal`）→
     //    直接透传：一次尝试即结束循环，不进行第二次选择。
     // 3. 最后一个候选发生 `FatalButSwitchable` → 循环把结果
-    //    作为 Ok 交给上层透传，而不是伪装成
+    //    作为可透传结果交给上层，而不是伪装成
     //    `Unavailable`（无冷却为 503 / 有冷却为 504）。
     // 4. “只有最后一个候选才透传”的反向情况：可切换失败后
     //    尝试了一个 Retryable 候选，但已无候选剩余
-    //    → 仍为 Err(AllUnavailable)；暂存的 4xx 不得重新出现。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/channel_downgrade.rs` 移植。
+    //    → 仍为全不可用失败（AllUnavailable）；暂存的 4xx 不得重新出现。
 
     const std_ct = @import("std");
 
@@ -1070,7 +1066,7 @@ const test_dispatch_tests_channel_downgrade = struct {
 
         fn report(self: *Harness, unit_key: []const u8, report_value: dispatch.AttemptReport) void {
             // 复制键：上报发生在候选被释放之前，但记录要活到测试断言之后，
-            // 借用切片会悬垂。
+            // 直接引用原切片会悬垂。
             const owned = self.allocator.dupe(u8, unit_key) catch @panic("out of memory");
             self.reports.append(self.allocator, .{
                 .unit_key = owned,
@@ -1167,7 +1163,7 @@ const test_dispatch_tests_channel_downgrade = struct {
         try std_ct.testing.expectEqual(@as(usize, 1), result.selects[1].len);
         try std_ct.testing.expectEqualStrings("A", result.selects[1][0]);
 
-        // 健康上报：A 走 Err(Fatal) = Neutral 语义（不会
+        // 健康上报：A 上报失败 `.fatal`（Neutral 语义，不会
         // 污染 EWMA），B 记录 200。
         try std_ct.testing.expectEqual(@as(usize, 2), result.reports.len);
         try std_ct.testing.expectEqualStrings("A", result.reports[0].unit_key);
@@ -1255,8 +1251,6 @@ test {
 const test_dispatch_tests_dispatch = struct {
     // 针对调度 health_ct 表、全局 P2C 选择、故障转移预算、候选解析、
     // 调度器与调度阶段的行为测试。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/dispatch.rs` 移植。
 
     const std_ct = @import("std");
 
@@ -1727,8 +1721,6 @@ test {
 const test_dispatch_tests_retry_policy = struct {
     // 按模型查询重试策略：精确的逐模型条目优先，未知
     // 模型回退到默认策略。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/retry_policy.rs` 移植。
 
     const std_ct = @import("std");
 

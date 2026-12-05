@@ -74,7 +74,7 @@ fn lineValue(rest: []const u8) ?[]const u8 {
     return null;
 }
 
-/// 一次 `push` 的结果：透传字节（借用输入块）与识别出的事件。
+/// 一次 `push` 的结果：透传字节（引用输入块）与识别出的事件。
 pub const PushOutcome = struct {
     passthrough: []const u8,
     events: []const SseEvent,
@@ -138,7 +138,7 @@ pub const SseScanner = struct {
 
     /// 喂入一个上游字节块。
     ///
-    /// `passthrough` 借用 `chunk`；`events` 由本扫描器分配、归调用方所有，调用方
+    /// `passthrough` 引用 `chunk`；`events` 由本扫描器分配、归调用方所有，调用方
     /// 必须用同一 allocator 释放。
     pub fn push(self: *SseScanner, chunk: []const u8) Allocator.Error!PushOutcome {
         var events = std.ArrayListUnmanaged(SseEvent).empty;
@@ -150,7 +150,7 @@ pub const SseScanner = struct {
         try full.appendSlice(self.allocator, chunk);
         self.line_buf.clearRetainingCapacity();
 
-        // 先确定残余行（最后一个 `\n` 之后），与 Rust `take_lines` 的时序一致：
+        // 先确定残余行（最后一个 `\n` 之后）；时序约定：
         // 处理行时 line_buf 已经持有尾部。
         var tail_start: usize = 0;
         var index: usize = 0;

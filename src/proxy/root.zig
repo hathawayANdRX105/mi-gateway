@@ -1,4 +1,4 @@
-//! `gateway_proxy` —— 出站代理层（Rust `gateway-proxy` 的 Zig 移植）。
+//! `gateway_proxy` —— 出站代理层。
 //!
 //! 三个子职责：
 //!
@@ -8,12 +8,11 @@
 //! | [`pool`] | 节点池：`channel_key → 节点列表` 的原子快照，按优先级分层随机选择 |
 //! | [`ssrf`] | 出站地址校验（内网 / 回环 / 保留段拒绝） |
 //!
-//! ## 与 Rust 侧的差异
+//! ## 设计说明
 //!
-//! Rust 用 `reqwest` + `meow-rs` 承担拨号与协议组装；Zig 侧 `node.HttpClient`
-//! 手写 CONNECT / SOCKS5 隧道，所以没有 `adapter_for` 这一层（reqwest 的代理
-//! 注入点是 Rust 独有的）。`manager.rs`（租约 + 指纹缓存 + 探测）尚未移植：
-//! 当前池只做「选节点」，连接复用与健康探测在 forward 落地时补齐。
+//! 拨号与协议组装都在本层完成：`node.HttpClient` 手写 CONNECT / SOCKS5
+//! 隧道，直接按节点规则拨号。租约 + 指纹缓存 + 探测尚未实现：当前池只做
+//! 「选节点」，连接复用与健康探测在 forward 落地时补齐。
 //!
 //! ## 依赖纪律
 //!

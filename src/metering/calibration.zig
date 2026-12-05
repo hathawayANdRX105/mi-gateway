@@ -8,16 +8,15 @@
 //! 权重调整权重表，而不是只知道聚合总量 —— 逐类计数让逐类偏差可分。
 //!
 //! 日志是 512 个样本的有界环：满了之后丢弃最旧的样本，因此无论流量多大内存都有界。
-//! 每个方法都通过内部锁取 `*self`，因此日志是线程安全的（Rust 侧用
-//! `parking_lot::Mutex`，Zig 侧用 `gate.SpinLock` —— `std.Io.Mutex` 需要 `Io` 参数，
-//! 与无 `Io` 的 `&self` 方法不匹配）。
+//! 每个方法都通过内部锁取 `*self`，因此日志是线程安全的（内部用 `gate.SpinLock` ——
+//! `std.Io.Mutex` 需要 `Io` 参数，与无 `Io` 的 `&self` 方法不匹配）。
 //!
-//! ## Zig 侧替换（明示，不静默）
+//! ## 设计要点
 //!
-//! - `std::sync::OnceLock<Arc<CalibrationLog>>` → [`CalibrationLogHandle`]（引用计数句柄）+
-//!   [`install`] / [`global`]，进程级单例语义不变。
-//! - `SystemTime::now()` → 构造时保存的 `std.Io` 上的 `Clock.real`（墙钟）。
-//! - `serde::Serialize` → `toJson`（字段名逐字沿用 Rust 声明，不做 camelCase 重命名）。
+//! - 进程级单例由 [`CalibrationLogHandle`]（引用计数句柄）+ [`install`] /
+//!   [`global`] 提供。
+//! - 墙钟时间取自构造时保存的 `std.Io` 上的 `Clock.real`。
+//! - 序列化是 `toJson`（字段名逐字沿用既有声明，不做 camelCase 重命名）。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -72,7 +71,7 @@ pub const SuggestedWeights = struct {
 
     pub const initial: SuggestedWeights = .{};
 
-    /// `#[derive(PartialEq)]` 的对应物（f64 用 `==`，与 derive 一致）。
+    /// 逐字段相等判断（f64 用 `==`）。
     pub fn eql(self: SuggestedWeights, other: SuggestedWeights) bool {
         return self.latin == other.latin and
             self.cjk == other.cjk and
@@ -82,7 +81,7 @@ pub const SuggestedWeights = struct {
             self.fit_mean_abs_err_pct == other.fit_mean_abs_err_pct;
     }
 
-    /// `#[derive(Serialize)]` 的线上形状（字段名保持 Rust 声明原样）。
+    /// 线上序列化形状（字段名保持声明原样）。
     pub fn toJson(self: SuggestedWeights, allocator: Allocator) Allocator.Error![]u8 {
         var out: std.Io.Writer.Allocating = .init(allocator);
         defer out.deinit();
@@ -92,7 +91,7 @@ pub const SuggestedWeights = struct {
         return allocator.dupe(u8, out.written());
     }
 
-    /// `std.json.Stringify` 的序列化钩子（`Serialize` 在 Zig 的对应物）。
+    /// `std.json.Stringify` 的序列化钩子。
     pub fn jsonStringify(self: SuggestedWeights, jws: anytype) !void {
         try jws.beginObject();
         try jws.objectField("latin");
@@ -126,7 +125,7 @@ pub const CalibrationReport = struct {
 
     pub const initial: CalibrationReport = .{};
 
-    /// `#[derive(PartialEq)]` 的对应物。
+    /// 逐字段相等判断。
     pub fn eql(self: CalibrationReport, other: CalibrationReport) bool {
         if (self.n != other.n) return false;
         if (self.mean_abs_err_pct != other.mean_abs_err_pct) return false;
@@ -137,7 +136,7 @@ pub const CalibrationReport = struct {
         return self_weights.eql(other_weights);
     }
 
-    /// `#[derive(Serialize)]` 的线上形状；`suggested_weights` 缺省时为 JSON null。
+    /// 线上序列化形状；`suggested_weights` 缺省时为 JSON null。
     pub fn toJson(self: CalibrationReport, allocator: Allocator) Allocator.Error![]u8 {
         var out: std.Io.Writer.Allocating = .init(allocator);
         defer out.deinit();
@@ -147,7 +146,7 @@ pub const CalibrationReport = struct {
         return allocator.dupe(u8, out.written());
     }
 
-    /// `std.json.Stringify` 的序列化钩子（`Serialize` 在 Zig 的对应物）。
+    /// `std.json.Stringify` 的序列化钩子。
     pub fn jsonStringify(self: CalibrationReport, jws: anytype) !void {
         try jws.beginObject();
         try jws.objectField("n");
@@ -199,7 +198,7 @@ pub const CalibrationLog = struct {
     lock: SpinLock = .{},
     ring: Ring = .{},
 
-    /// 创建空校准日志（Rust `CalibrationLog::new`）。
+    /// 创建空校准日志。
     ///
     /// `io` 只用于 `record` 的时间戳（墙钟 epoch 毫秒）。
     pub fn init(io: std.Io) CalibrationLog {
@@ -271,8 +270,7 @@ fn reportLocked(ring: *const Ring) CalibrationReport {
     };
 }
 
-/// `partial_cmp(...).unwrap_or(Equal)` 的对应物：NaN 与任何值比较都为假，等价于
-/// 相等，不破坏严格弱序。
+/// 浮点小于比较：NaN 与任何值比较都为假，等价于相等，不破坏严格弱序。
 fn lessThanFloat(_: void, a: f64, b: f64) bool {
     return a < b;
 }
@@ -358,7 +356,7 @@ fn solve4(initial_a: [4][4]f64, initial_b: [4]f64) ?[4]f64 {
     var b = initial_b;
 
     for (0..4) |column| {
-        // 部分主元：本列对角及以下的最大绝对值（`f64::total_cmp` 序，并列取最后）。
+        // 部分主元：本列对角及以下的最大绝对值（IEEE 754 totalOrder 序，并列取最后）。
         var pivot = column;
         var pivot_magnitude = @abs(a[column][column]);
         var row = column + 1;
@@ -376,8 +374,7 @@ fn solve4(initial_a: [4][4]f64, initial_b: [4]f64) ?[4]f64 {
             std.mem.swap(f64, &b[column], &b[pivot]);
         }
 
-        // 拷贝主元行，供下方对后续行的可变迭代对照（通过 `a` 的两个重叠借用无法
-        // 拆分）。
+        // 拷贝主元行，供下方边读主元、边对后续行做可变更新。
         const pivot_values = a[column];
         for ((column + 1)..4) |lower_row| {
             const factor = a[lower_row][column] / a[column][column];
@@ -402,25 +399,24 @@ fn solve4(initial_a: [4][4]f64, initial_b: [4]f64) ?[4]f64 {
     return solution;
 }
 
-/// `f64::total_cmp` 的排序键：位模式按符号-数值序映射到 u64。
+/// IEEE 754 totalOrder 的排序键：位模式按符号-数值序映射到 u64。
 fn totalKey(value: f64) u64 {
     const bits: u64 = @bitCast(value);
     return if (bits & 0x8000_0000_0000_0000 != 0) ~bits else bits | 0x8000_0000_0000_0000;
 }
 
-/// `a.total_cmp(&b) == .gt`，即 IEEE 754 totalOrder（NaN 最大、-0 < +0）。
+/// IEEE 754 totalOrder 比较（NaN 最大、-0 < +0）。
 fn totalGreater(a: f64, b: f64) bool {
     return totalKey(a) > totalKey(b);
 }
 
 // ============================================================================
-// 进程级单例 —— `static CALIBRATION: OnceLock<Arc<CalibrationLog>>` 的对应物
+// 进程级单例
 // ============================================================================
 
-/// `Arc<CalibrationLog>` 的 Zig 对应物：引用计数句柄，`retain`/`release` 配对。
+/// 引用计数句柄：`retain`/`release` 配对。
 ///
-/// Rust 侧 `Arc` 的克隆语义在此显式化为 [`retain`]；最后一个引用释放时句柄连同其
-/// 内嵌日志一起销毁。
+/// 共享语义显式化为 [`retain`]；最后一个引用释放时句柄连同其内嵌日志一起销毁。
 pub const CalibrationLogHandle = struct {
     allocator: Allocator,
     refs: std.atomic.Value(usize) = .init(1),
@@ -444,7 +440,7 @@ pub const CalibrationLogHandle = struct {
         allocator.destroy(self);
     }
 
-    /// 日志本体（`Arc` 的 `Deref` 目标）。
+    /// 日志本体。
     pub fn get(self: *CalibrationLogHandle) *CalibrationLog {
         return &self.log;
     }
@@ -455,8 +451,8 @@ var global_log: ?*CalibrationLogHandle = null;
 
 /// 安装进程级校准日志。首次安装返回 true，已安装则返回 false。
 ///
-/// 与 Rust `OnceLock::set` 一致：传入的引用总会被消费 —— 安装成功时进程持有它，
-/// 失败时立即释放（调用方不得再 `release`）。
+/// 传入的引用总会被消费：安装成功时进程持有它，失败时立即释放
+/// （调用方不得再 `release`）。
 pub fn install(log: *CalibrationLogHandle) bool {
     global_lock.lock();
 
@@ -667,10 +663,9 @@ const test_metering_tests_calibration = struct {
         try std_ct.testing.expect(report.suggested_weights == null);
     }
 
-    // ---------- Zig 侧替换：Arc 句柄与进程级单例 ----------
+    // ---------- 引用计数句柄与进程级单例 ----------
 
-    // 目的：`CalibrationLogHandle` 是 `Arc<CalibrationLog>` 的引用计数句柄，最后一个引用释放时销毁，
-    // 日志是可用的。
+    // 目的：`CalibrationLogHandle` 是引用计数句柄，最后一个引用释放时销毁，日志是可用的。
     test "共享句柄按引用计数保留并释放" {
         const gpa = std_ct.testing.allocator;
         const shared = try metering.calibration.CalibrationLogHandle.create(gpa, std_ct.testing.io);
@@ -682,8 +677,8 @@ const test_metering_tests_calibration = struct {
         shared.release(); // 最后一个引用：销毁句柄（testing allocator 检查泄漏）
     }
 
-    // 目的：`install` 只在首次安装成功；重复安装消耗并释放传入的引用（与 Rust
-    // `OnceLock::set` 丢弃失败的 `Arc` 一致）。`global()` 返回持有的新引用。
+    // 目的：`install` 只在首次安装成功；重复安装消耗并释放传入的引用。
+    // `global()` 返回持有的新引用。
     //
     // 用 page_allocator：进程级单例按设计活到进程结束，testing allocator 的泄漏检查
     // 不应把它当作测试泄漏。
@@ -699,8 +694,8 @@ const test_metering_tests_calibration = struct {
         shared.release();
     }
 
-    // `#[derive(Serialize)]` 的线上形状：字段名逐字沿用 Rust 声明（snake_case），
-    // 没有建议时 `suggested_weights` 为 JSON null。
+    // 线上序列化形状：字段名逐字沿用声明（snake_case），没有建议时
+    // `suggested_weights` 为 JSON null。
     test "报告按 Rust 字段名序列化" {
         const gpa = std_ct.testing.allocator;
         var log = CalibrationLog.init(std_ct.testing.io);

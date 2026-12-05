@@ -1,7 +1,7 @@
 //! `OpenAI` Responses API 编解码器 —— IR ↔ `/v1/responses`（WP5）。
 //!
-//! 本 crate 里**第一个全新格式**（其余都是从旧编解码器迁移而来），用来验证两跳抽象
-//! 的可扩展性：增加一种格式只需实现这一个 trait，而不是为每个既有格式各配一个转换器。
+//! 本桥接层里**第一个全新格式**（其余都是从旧编解码器迁移而来），用来验证两跳抽象
+//! 的可扩展性：增加一种格式只需实现这一个接口，而不是为每个既有格式各配一个转换器。
 //!
 //! ## 与 Chat Completions 的关键形状差异
 //!
@@ -26,7 +26,7 @@
 //! 每个 Responses 字段名只在 [`responses_items`]（请求、响应与流共享的形状）或本文件
 //! 的 DTO 里声明一次；编解码体就是 decode → IR 与 IR → wire 结构 → 字节。字段一律
 //! 宽松解码（类型不匹配降级为默认值），旧的手工键表正是这些声明字段集合 —— 不会再
-//! 漂移。与兄弟编解码器不同，本模块**没有** flatten 的 `extra` 映射：旧解码器只把
+//! 漂移。与兄弟编解码器不同，本模块**没有**收纳未建模键的 `extra` 映射：旧解码器只把
 //! 三个未建模键通过 IR extra 转发（是允许清单，不是排除清单），所以那三个键声明为
 //! 字段，其余未建模键逐个丢弃。
 //!
@@ -56,7 +56,7 @@ fn singleEvent(allocator: Allocator, event: ir.StreamEvent) Allocator.Error![]co
     return events;
 }
 
-/// `Value::as_u64` 的等价物：只有非负整数成立（浮点、字符串、负数都不是）。
+/// 只有非负整数成立（浮点、字符串、负数都不是）。
 fn asUnsigned(value: Value) ?u64 {
     switch (value) {
         .integer => |number| {
@@ -164,7 +164,7 @@ pub const Codec = struct {
     pub fn decodeResponse(_: *Codec, allocator: Allocator, body: []const u8) anyerror!ir.LlmResponse {
         const root = try codec_kit.decodeBody(allocator, body);
         // 上游是敌意输入，不是受校验的发送方：缺失或类型错误的字段解码成空 IR，
-        // 而不是失败（旧 `.get(..).and_then(..)` 链的 `unwrap_or_default` 契约）。
+        // 而不是失败（长期的宽松解码契约）。
         return responseFromValue(allocator, root);
     }
 
@@ -259,7 +259,7 @@ pub fn codec() format_codec.FormatCodec {
 // ============================================================================
 
 /// `input` 槽位：裸字符串或条目数组；其他形状（null、对象、数字）视为没有输入 ——
-/// 两个 untagged 分支都失败，外层宽松读取降级为 `None`。
+/// 两种形状分支都不匹配，外层宽松读取降级为 null。
 fn requestFromValue(allocator: Allocator, root: Value) Allocator.Error!ir.LlmRequest {
     var messages = std.ArrayListUnmanaged(ir.Message).empty;
     errdefer messages.deinit(allocator);
@@ -290,7 +290,7 @@ fn requestFromValue(allocator: Allocator, root: Value) Allocator.Error!ir.LlmReq
     if (codec_kit.field(root, "tools")) |raw_tools| {
         for (codec_kit.items(raw_tools)) |element| {
             const name = codec_kit.textField(element, "name") orelse continue;
-            // 缺失意味着 `{}`；显式 null 保持 null（旧 `get().cloned()` 的区分）。
+            // 缺失意味着 `{}`；显式 null 保持 null。
             const parameters = codec_kit.field(element, "parameters") orelse Value{ .object = ObjectMap.empty };
             try tools.append(allocator, .{
                 .name = name,

@@ -3,13 +3,12 @@
 //! 引擎（`gateway-metering`）拥有预扣、流扫描与结算计算。这里住的是双方约定：
 //!
 //! - 计价词汇 —— [`ModelPrice`] 与 [`PriceTable`] 端口（计费域在 `model_prices`
-//!   表上实现它）。价格*算术*（`gateway_metering::pricing::price_of`）留在引擎：
+//!   表上实现它）。价格*算术*（`gateway_metering.pricing.priceOf`）留在引擎：
 //!   那是结算行为，不是词汇。
 //! - [`SettleSink`] —— 结算事件的投递通道。库层产出 `UsageEvent`、不认识存储；
-//!   应用侧实现这个 trait 去持久化。
+//!   应用侧实现这个端口去持久化。
 //!
-//! 端口（trait）在 Zig 里用 “context 指针 + vtable” 表达；实现必须满足 Rust 侧
-//! `Send + Sync` 的线程安全契约。
+//! 端口在 Zig 里用 “context 指针 + vtable” 表达；实现必须可跨线程并发调用。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -33,7 +32,7 @@ pub const ModelPrice = struct {
 
     pub const initial: ModelPrice = .{};
 
-    /// 从 JSON 对象读取（缺字段用默认值，与 `#[serde(default)]` 一致）。
+    /// 从 JSON 对象读取（缺字段用默认值）。
     pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(ModelPrice) {
         const object = switch (value) {
             .object => |inner| inner,
@@ -90,7 +89,7 @@ pub const Hold = struct {
     user_key: []const u8,
     token_key: []const u8,
 
-    /// 复制键字符串（Rust 侧 `Hold` 拥有 `String`）。
+    /// 复制键字符串（构造出的 `Hold` 自持 `user_key` / `token_key`）。
     pub fn init(
         allocator: Allocator,
         id: u64,
@@ -124,7 +123,7 @@ pub const Insufficient = struct {
     need: i64,
     have: i64,
 
-    /// Rust `thiserror` 的显示文本。
+    /// 余额不足的显示文本。
     pub fn message(self: Insufficient, allocator: Allocator) Allocator.Error![]u8 {
         return std.fmt.allocPrint(allocator, "insufficient balance: need {d}, have {d}", .{ self.need, self.have });
     }
@@ -249,7 +248,7 @@ pub const SettleSink = struct {
         /// 在包装并持久化事件时赋值；幂等属于该消费方（按赋值的键去重，绝不重复
         /// 记账）。
         ///
-        /// `event` 是**借用**的：调用方在 `submit` 返回后立即用请求分配器
+        /// `event` 是**引用**的（不持有所有权）：调用方在 `submit` 返回后立即用请求分配器
         /// `deinit` 它。异步实现必须用自己的长寿命分配器深拷贝（`UsageEvent.dupe`）
         /// 后才能跨调用保留；绝不能只保存这个切片指针。
         submit: *const fn (context: *anyopaque, event: *const records.UsageEvent) void,

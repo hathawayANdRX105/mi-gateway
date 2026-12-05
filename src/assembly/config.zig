@@ -1,8 +1,7 @@
 //! 装配配置：启动值、注入组件、运行时旋钮。
 //!
-//! `crates/gateway-facade/src/config.rs` 的移植。拆分方式相同：
-//! [`Config`] 包含构建数据面的所有*值*，[`Components`] 包含消费者注入的所有
-//! *实现*，而 [`Context`] 各包含一个。
+//! 拆分为三部分：[`Config`] 包含构建数据面的所有*值*，
+//! [`Components`] 包含消费者注入的所有*实现*，而 [`Context`] 各包含一个。
 //!
 //! 启动时固定与运行时可变是类型层面的区分，而非注释约定：
 //! 运行时不可更改的字段只存在于 [`Config`]，可变子集通过已装配数据面的
@@ -29,10 +28,9 @@ pub const SettleSink = gateway_core.SettleSink;
 
 /// 响应缓存限制。启动时固定：更改后需要重建数据面。
 ///
-/// `max_entry_bytes` 取 4 MiB。上游 Rust 实现里的同名字面量是 1 MiB，
-/// 但 LLM 长回答（尤其是带工具调用的大 JSON）经常超过 1 MiB；1 MiB 会让
-/// 这些响应全部落到"不缓存"路径，缓存命中率与内存上限都失去意义。
-/// 这是有意的偏离，不是移植遗漏。
+/// `max_entry_bytes` 取 4 MiB：LLM 长回答（尤其是带工具调用的大 JSON）
+/// 经常超过 1 MiB；1 MiB 会让这些响应全部落到"不缓存"路径，
+/// 缓存命中率与内存上限都失去意义。这是有意的取值，不是遗漏。
 pub const ResponseCacheTuning = struct {
     ttl_secs: u32 = 300,
     max_total_bytes: u64 = 64 * 1024 * 1024,
@@ -81,11 +79,12 @@ pub const State = struct {
     dispatch: *gateway_core.Snapshot,
     token_snapshot: gateway_gate.TokenSnapshotHandle,
     user_snapshot: gateway_gate.UserSnapshotHandle,
-    group_snapshot: gateway_gate.GroupSnapshotHandle,
     /// 计价快照句柄；`null` = 本形态没有计价消费方。
     pricing_snapshot: ?gateway_gate.PricingSnapshotHandle = null,
     /// 余额快照句柄；`null` = 本形态没有配额消费方。
     quota_snapshot: ?gateway_gate.QuotaSnapshotHandle = null,
+    /// 权益快照句柄；`null` = 本形态不消费 Grant。
+    grant_snapshot: gateway_gate.GrantSnapshotHandle,
 };
 
 /// 计费注入点：价格表与结算接收器成对安装在转发阶段的结算提交点。
@@ -107,6 +106,8 @@ pub const Components = struct {
     state: State,
     /// 配额门禁注入点；`null` = 未安装。
     quota_gate: ?*gateway_gate.QuotaGate = null,
+    /// 权益门禁注入点；`null` = 未安装（纯组路径）。
+    grant_gate: ?*gateway_gate.GrantGate = null,
     /// 结算注入点；`null` = 不收费、不写用量。
     settle: ?Settle = null,
     /// 预扣账本；在无预扣的形态中为 `null`。

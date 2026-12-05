@@ -2,15 +2,15 @@
 //!
 //! 对外看起来就是一个 stage；内部按顺序执行，遇到第一个失败立即返回。
 //!
-//! ## 与 Rust 的对应
+//! ## 设计要点
 //!
-//! - `async_trait` 的 `Gate` 在 Zig 里是 “context 指针 + vtable”（与
-//!   `gateway_pipeline.Stage` 同构）；数据面每连接一个阻塞 worker，不需要异步。
-//! - `Result<(), Rejection>` 变成 `anyerror!?Rejection`：`null` = 放行，
-//!   `Rejection` = 拒绝，`error` = 内部分配失败。
-//! - `TokenInfo` / `UserInfo` 从 lib.rs 移到本文件：闸门链需要它们，lib 又要重导出
+//! - 闸门接口是 “context 指针 + vtable”（与 `gateway_pipeline.Stage` 同构）；
+//!   数据面每连接一个阻塞 worker，不需要异步。
+//! - 闸门检查返回 `anyerror!?Rejection`：`null` = 放行，`Rejection` = 拒绝，
+//!   `error` = 内部分配失败。
+//! - `TokenInfo` / `UserInfo` 定义在本文件：闸门链需要它们，根模块又要重导出
 //!   链类型，放这里可避免循环 import；`gateway_gate.TokenInfo` 等公开路径不变。
-//! - 闸门内部字符串由 `GateCtx` 拥有（Rust `String` 的对应物）。链通过时把 token
+//! - 闸门内部字符串由 `GateCtx` 拥有。链通过时把 token
 //!   搬进 `RequestCtx`，并把所有权挂到 `RequestCtx.drop_guards`（`RequestCtx.deinit`
 //!   不释放 `token` 字段，drop guard 是唯一的无泄漏出口）。
 
@@ -125,6 +125,12 @@ pub const GateCtx = struct {
     /// quota 闸门在准入时取得的预扣；整链通过时提升进 `RequestCtx.hold`，
     /// 后续闸门拒绝时由链释放。
     hold: ?gateway_core.Hold = null,
+    /// grant 闸门命中的权益键；非空时结算事件携带它并写回预算。
+    grant_key: ?[]const u8 = null,
+    /// 命中权益的商品价目行；quota 闸门优先用它估算成本。
+    grant_price: ?gateway_core.gate.PriceRow = null,
+    /// 命中权益的倍率。
+    grant_multiplier: f64 = 1.0,
 
     pub fn init(allocator: Allocator, request_meta: gateway_pipeline.RequestMeta) GateCtx {
         return .{ .allocator = allocator, .request_meta = request_meta };
@@ -138,6 +144,7 @@ pub const GateCtx = struct {
         if (self.token) |*token| token.deinit(allocator);
         if (self.user) |*user| user.deinit(allocator);
         if (self.group) |value| allocator.free(value);
+        if (self.grant_key) |value| allocator.free(value);
         if (self.requested_model) |value| allocator.free(value);
         if (self.hold) |*hold| hold.deinit(allocator);
         self.* = .{ .allocator = allocator, .request_meta = self.request_meta };
@@ -145,8 +152,8 @@ pub const GateCtx = struct {
 
     /// 确保请求体已解析出 `model` / `max_tokens`；`requested_model` 已设置时跳过。
     ///
-    /// 返回值与 Rust 的 `Result<(), Rejection>` 同形：`null` = 成功，`Rejection` =
-    /// 请求体解析拒绝（当前实现从不拒绝，保留形状以便未来加体积校验）。
+    /// 返回值：`null` = 成功，`Rejection` = 请求体解析拒绝（当前实现从不拒绝，
+    /// 保留形状以便未来加体积校验）。
     pub fn ensureModelParsed(self: *GateCtx) Allocator.Error!?Rejection {
         if (self.requested_model == null) {
             try model.parseBodyModelInto(&self.request_meta.body, self);
@@ -177,7 +184,7 @@ pub const Gated = struct {
 };
 
 // ============================================================================
-// 闸门 trait
+// 闸门接口
 // ============================================================================
 
 fn GateImpl(comptime T: type) type {
@@ -193,7 +200,7 @@ fn GateImpl(comptime T: type) type {
     };
 }
 
-/// 闸门接口（Rust `trait Gate: Send + Sync` 的 type-erased 对应物）。
+/// 类型擦除的闸门接口（context 指针 + vtable，可跨线程并发调用）。
 pub const Gate = struct {
     context: *anyopaque,
     vtable: *const Vtable,
@@ -237,13 +244,13 @@ pub const GateChain = struct {
         self.gates.deinit(self.allocator);
     }
 
-    /// 追加一个具体闸门（Rust `push<G: Gate>`）。
+    /// 追加一个具体闸门。
     pub fn push(self: *GateChain, comptime T: type, instance: *T) Allocator.Error!*GateChain {
         try self.gates.append(self.allocator, Gate.from(T, instance));
         return self;
     }
 
-    /// 追加一个已 type-erased 的闸门（Rust `push_gate_shared`）。
+    /// 追加一个已类型擦除的闸门。
     pub fn pushGate(self: *GateChain, gate: Gate) Allocator.Error!*GateChain {
         try self.gates.append(self.allocator, gate);
         return self;
@@ -283,7 +290,7 @@ pub const GateChain = struct {
         return self.gates.items.len == 0;
     }
 
-    /// 作为 `gateway_pipeline.Stage` 挂载（Rust `impl Stage for GateChain` 的对应物）。
+    /// 作为 `gateway_pipeline.Stage` 挂载。
     pub fn stage(self: *GateChain) gateway_pipeline.Stage {
         return gateway_pipeline.Stage.from(GateChain, self);
     }
@@ -325,6 +332,11 @@ pub const GateChain = struct {
 
         try promoteToken(&gate_ctx, request);
 
+        if (gate_ctx.grant_key) |key| {
+            gate_ctx.grant_key = null;
+            try promoteGrantKey(&gate_ctx, request, key);
+        }
+
         if (gate_ctx.hold) |hold| {
             request.hold = hold;
             gate_ctx.hold = null;
@@ -358,6 +370,34 @@ fn releaseModelLease(context: *anyopaque) void {
 }
 
 /// 把解析出的模型名搬进 `RequestCtx.requested_model`，所有权交给 drop guard。
+/// `RequestCtx.grant_key` 的所有权租约：链把 GrantGate 取得的权益键
+/// 移到请求上下文，由 drop guard 在请求析构时释放。
+const GrantKeyLease = struct {
+    allocator: Allocator,
+    key: []const u8,
+};
+
+fn releaseGrantKeyLease(context: *anyopaque) void {
+    const lease: *GrantKeyLease = @ptrCast(@alignCast(context));
+    lease.allocator.free(lease.key);
+    lease.allocator.destroy(lease);
+}
+
+fn promoteGrantKey(gate_ctx: *GateCtx, request: *gateway_pipeline.RequestCtx, key: []const u8) Allocator.Error!void {
+    const lease = try request.allocator.create(GrantKeyLease);
+    lease.* = .{ .allocator = request.allocator, .key = key };
+    errdefer {
+        request.allocator.free(key);
+        request.allocator.destroy(lease);
+    }
+    try request.drop_guards.append(request.allocator, .{
+        .context = lease,
+        .deinit_fn = releaseGrantKeyLease,
+    });
+    request.grant_key = key;
+    _ = gate_ctx;
+}
+
 fn promoteRequestedModel(gate_ctx: *GateCtx, request: *gateway_pipeline.RequestCtx) Allocator.Error!void {
     const requested = gate_ctx.requested_model orelse return;
     gate_ctx.requested_model = null;
@@ -379,7 +419,7 @@ fn promoteRequestedModel(gate_ctx: *GateCtx, request: *gateway_pipeline.RequestC
 
 /// `RequestCtx.token` 的字符串所有权租约。
 ///
-/// `RequestCtx.deinit` 不释放 `token` 字段（它是借用视图），因此链把 token 字符串
+/// `RequestCtx.deinit` 不释放 `token` 字段（它是不持有所有权的引用视图），因此链把 token 字符串
 /// 的所有权放在 drop guard 里：ctx 析构时一次性释放，不会漏也不会二次释放。
 const TokenLease = struct {
     allocator: Allocator,

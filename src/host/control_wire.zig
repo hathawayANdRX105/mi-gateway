@@ -20,22 +20,22 @@ const Allocator = std.mem.Allocator;
 pub const CatalogWire = struct {
     channels: []records.ChannelRecord = &.{},
     units: []records.RouteUnitRecord = &.{},
-    groups: []GroupWire = &.{},
     users: []records.UserRecord = &.{},
     tokens: []TokenWire = &.{},
     quotas: []QuotaWire = &.{},
     prices: []PriceWire = &.{},
+    grants: []GrantWire = &.{},
 
     pub const empty: CatalogWire = .{};
 
     pub fn deinit(self: *CatalogWire, allocator: Allocator) void {
         freeRecordSlice(records.ChannelRecord, allocator, &self.channels);
         freeRecordSlice(records.RouteUnitRecord, allocator, &self.units);
-        freeRecordSlice(GroupWire, allocator, &self.groups);
         freeRecordSlice(records.UserRecord, allocator, &self.users);
         freeRecordSlice(TokenWire, allocator, &self.tokens);
         freeRecordSlice(QuotaWire, allocator, &self.quotas);
         freeRecordSlice(PriceWire, allocator, &self.prices);
+        freeRecordSlice(GrantWire, allocator, &self.grants);
         self.* = .empty;
     }
 
@@ -66,10 +66,6 @@ pub const CatalogWire = struct {
             .value => |items| items,
             .failure => |failure| return .{ .failure = failure },
         };
-        out.groups = switch (try parseRecordArray(GroupWire, allocator, object, "groups")) {
-            .value => |items| items,
-            .failure => |failure| return .{ .failure = failure },
-        };
         out.users = switch (try parseRecordArray(records.UserRecord, allocator, object, "users")) {
             .value => |items| items,
             .failure => |failure| return .{ .failure = failure },
@@ -86,6 +82,13 @@ pub const CatalogWire = struct {
             .value => |items| items,
             .failure => |failure| return .{ .failure = failure },
         };
+        // grants 是后加段：缺失时按空数组处理，兼容旧管理面目录。
+        if (object.get("grants") != null) {
+            out.grants = switch (try parseRecordArray(GrantWire, allocator, object, "grants")) {
+                .value => |items| items,
+                .failure => |failure| return .{ .failure = failure },
+            };
+        }
 
         committed = true;
         return .{ .value = out };
@@ -113,11 +116,6 @@ pub const CatalogWire = struct {
         for (self.units) |*record| try writeRecordRaw(jw, allocator, record);
         try jw.endArray();
 
-        try jw.objectField("groups");
-        try jw.beginArray();
-        for (self.groups) |*group| try group.writeJson(jw);
-        try jw.endArray();
-
         try jw.objectField("users");
         try jw.beginArray();
         for (self.users) |*record| try writeRecordRaw(jw, allocator, record);
@@ -138,77 +136,11 @@ pub const CatalogWire = struct {
         for (self.prices) |*price| try price.writeJson(jw);
         try jw.endArray();
 
-        try jw.endObject();
-    }
-};
+        try jw.objectField("grants");
+        try jw.beginArray();
+        for (self.grants) |*grant| try grant.writeJson(jw);
+        try jw.endArray();
 
-/// 组配置。线上键名是 `name` / `enabled` / `multiplier` / `allowedModels`。
-pub const GroupWire = struct {
-    name: []const u8,
-    enabled: bool = true,
-    multiplier: f64 = 1.0,
-    allowed_models: []const []const u8 = &.{},
-
-    pub fn deinit(self: *const GroupWire, allocator: Allocator) void {
-        records.free(allocator, self.name);
-        records.freeList(allocator, self.allowed_models);
-    }
-
-    pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(GroupWire) {
-        const object = switch (value) {
-            .object => |inner| inner,
-            else => return records.failOutcome(GroupWire, allocator, "group: expected a JSON object", .{}),
-        };
-
-        const name = records.jsonGetString(object, "name") orelse
-            return records.failOutcome(GroupWire, allocator, "field `name`: expected a string", .{});
-        const owned_name = try records.dupe(allocator, name);
-
-        var allowed: []const []const u8 = &.{};
-        var committed = false;
-        defer if (!committed) {
-            records.free(allocator, owned_name);
-            records.freeList(allocator, allowed);
-        };
-
-        if (object.get("allowedModels")) |allowed_value| {
-            switch (allowed_value) {
-                .null => {},
-                .array => |array| {
-                    allowed = switch (try parseStringArray(allocator, array)) {
-                        .value => |items| items,
-                        .failure => |failure| return .{ .failure = failure },
-                    };
-                },
-                else => return records.failOutcome(
-                    GroupWire,
-                    allocator,
-                    "field `allowedModels`: expected an array or null",
-                    .{},
-                ),
-            }
-        }
-
-        const out = GroupWire{
-            .name = owned_name,
-            .enabled = records.jsonGetBool(object, "enabled") orelse true,
-            .multiplier = records.jsonGetFloat(object, "multiplier") orelse 1.0,
-            .allowed_models = allowed,
-        };
-        committed = true;
-        return .{ .value = out };
-    }
-
-    pub fn writeJson(self: *const GroupWire, jw: *std.json.Stringify) !void {
-        try jw.beginObject();
-        try jw.objectField("name");
-        try jw.write(self.name);
-        try jw.objectField("enabled");
-        try jw.write(self.enabled);
-        try jw.objectField("multiplier");
-        try jw.write(self.multiplier);
-        try jw.objectField("allowedModels");
-        try records.writeStringList(jw, self.allowed_models);
         try jw.endObject();
     }
 };
@@ -291,6 +223,283 @@ pub const TokenWire = struct {
         } else {
             try jw.write(@as(?[]const u8, null));
         }
+        try jw.endObject();
+    }
+};
+
+/// 一条预算快照：发放时从商品限额复制，数据面据此判定预算耗尽。
+pub const GrantBudgetWire = struct {
+    target: []const u8,
+    unit: []const u8,
+    period: []const u8,
+    limit_value: i64,
+    used_value: i64 = 0,
+    period_start: []const u8,
+    window_seconds: ?i64 = null,
+    reset_at: ?[]const u8 = null,
+
+    pub fn deinit(self: *const GrantBudgetWire, allocator: Allocator) void {
+        records.free(allocator, self.target);
+        records.free(allocator, self.unit);
+        records.free(allocator, self.period);
+        records.free(allocator, self.period_start);
+        if (self.reset_at) |text| records.free(allocator, text);
+    }
+
+    pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(GrantBudgetWire) {
+        const object = switch (value) {
+            .object => |inner| inner,
+            else => return records.failOutcome(GrantBudgetWire, allocator, "grant budget: expected a JSON object", .{}),
+        };
+
+        const target = records.jsonGetString(object, "target") orelse
+            return records.failOutcome(GrantBudgetWire, allocator, "field `target`: expected a string", .{});
+        const unit = records.jsonGetString(object, "unit") orelse
+            return records.failOutcome(GrantBudgetWire, allocator, "field `unit`: expected a string", .{});
+        const period = records.jsonGetString(object, "period") orelse
+            return records.failOutcome(GrantBudgetWire, allocator, "field `period`: expected a string", .{});
+        const period_start = records.jsonGetString(object, "periodStart") orelse
+            return records.failOutcome(GrantBudgetWire, allocator, "field `periodStart`: expected a string", .{});
+
+        const owned_target = try records.dupe(allocator, target);
+        errdefer records.free(allocator, owned_target);
+        const owned_unit = try records.dupe(allocator, unit);
+        errdefer records.free(allocator, owned_unit);
+        const owned_period = try records.dupe(allocator, period);
+        errdefer records.free(allocator, owned_period);
+        const owned_start = try records.dupe(allocator, period_start);
+        errdefer records.free(allocator, owned_start);
+
+        var reset_at: ?[]const u8 = null;
+        if (records.jsonGetString(object, "resetAt")) |text| reset_at = try records.dupe(allocator, text);
+
+        return .{ .value = .{
+            .target = owned_target,
+            .unit = owned_unit,
+            .period = owned_period,
+            .limit_value = records.jsonGetInt(i64, object, "limitValue") orelse 0,
+            .used_value = records.jsonGetInt(i64, object, "usedValue") orelse 0,
+            .period_start = owned_start,
+            .window_seconds = records.jsonGetInt(i64, object, "windowSeconds"),
+            .reset_at = reset_at,
+        } };
+    }
+
+    pub fn writeJson(self: *const GrantBudgetWire, jw: *std.json.Stringify) !void {
+        try jw.beginObject();
+        try jw.objectField("target");
+        try jw.write(self.target);
+        try jw.objectField("unit");
+        try jw.write(self.unit);
+        try jw.objectField("period");
+        try jw.write(self.period);
+        try jw.objectField("limitValue");
+        try jw.write(self.limit_value);
+        try jw.objectField("usedValue");
+        try jw.write(self.used_value);
+        try jw.objectField("periodStart");
+        try jw.write(self.period_start);
+        try jw.objectField("windowSeconds");
+        try jw.write(self.window_seconds);
+        try jw.objectField("resetAt");
+        try jw.write(self.reset_at);
+        try jw.endObject();
+    }
+};
+
+/// 商品价目行：命中 modelPattern 用商品价，否则回落 model_prices 基准价。
+/// 价格同样已是内部单位/M，数据面不得再乘换算率。
+pub const GrantPriceWire = struct {
+    model_pattern: []const u8,
+    input_per_m: f64 = 0,
+    output_per_m: f64 = 0,
+    cache_per_m: f64 = 0,
+    multiplier: f64 = 1.0,
+
+    pub fn deinit(self: *const GrantPriceWire, allocator: Allocator) void {
+        records.free(allocator, self.model_pattern);
+    }
+
+    pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(GrantPriceWire) {
+        const object = switch (value) {
+            .object => |inner| inner,
+            else => return records.failOutcome(GrantPriceWire, allocator, "grant price: expected a JSON object", .{}),
+        };
+
+        const pattern = records.jsonGetString(object, "modelPattern") orelse
+            return records.failOutcome(GrantPriceWire, allocator, "field `modelPattern`: expected a string", .{});
+
+        return .{ .value = .{
+            .model_pattern = try records.dupe(allocator, pattern),
+            .input_per_m = records.jsonGetFloat(object, "inputPerM") orelse 0,
+            .output_per_m = records.jsonGetFloat(object, "outputPerM") orelse 0,
+            .cache_per_m = records.jsonGetFloat(object, "cachePerM") orelse 0,
+            .multiplier = records.jsonGetFloat(object, "multiplier") orelse 1.0,
+        } };
+    }
+
+    pub fn writeJson(self: *const GrantPriceWire, jw: *std.json.Stringify) !void {
+        try jw.beginObject();
+        try jw.objectField("modelPattern");
+        try jw.write(self.model_pattern);
+        try jw.objectField("inputPerM");
+        try jw.write(self.input_per_m);
+        try jw.objectField("outputPerM");
+        try jw.write(self.output_per_m);
+        try jw.objectField("cachePerM");
+        try jw.write(self.cache_per_m);
+        try jw.objectField("multiplier");
+        try jw.write(self.multiplier);
+        try jw.endObject();
+    }
+};
+
+/// 一条未过期的发放权益：Access 白名单 + 价格覆盖 + 预算快照。
+pub const GrantWire = struct {
+    key: []const u8,
+    user_key: []const u8,
+    product_key: []const u8,
+    /// 商品优先级：数值大者优先，平级取最近发放。
+    priority: i64 = 0,
+    granted_at: []const u8,
+    expires_at: ?[]const u8 = null,
+    access: []const []const u8 = &.{},
+    prices: []GrantPriceWire = &.{},
+    budgets: []GrantBudgetWire = &.{},
+
+    pub fn deinit(self: *const GrantWire, allocator: Allocator) void {
+        records.free(allocator, self.key);
+        records.free(allocator, self.user_key);
+        records.free(allocator, self.product_key);
+        records.free(allocator, self.granted_at);
+        if (self.expires_at) |text| records.free(allocator, text);
+        records.freeList(allocator, self.access);
+        for (self.prices) |*price| price.deinit(allocator);
+        if (self.prices.len != 0) allocator.free(self.prices);
+        for (self.budgets) |*budget| budget.deinit(allocator);
+        if (self.budgets.len != 0) allocator.free(self.budgets);
+    }
+
+    pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(GrantWire) {
+        const object = switch (value) {
+            .object => |inner| inner,
+            else => return records.failOutcome(GrantWire, allocator, "grant: expected a JSON object", .{}),
+        };
+
+        const key = records.jsonGetString(object, "key") orelse
+            return records.failOutcome(GrantWire, allocator, "field `key`: expected a string", .{});
+        const user_key = records.jsonGetString(object, "userKey") orelse
+            return records.failOutcome(GrantWire, allocator, "field `userKey`: expected a string", .{});
+        const product_key = records.jsonGetString(object, "productKey") orelse
+            return records.failOutcome(GrantWire, allocator, "field `productKey`: expected a string", .{});
+        const granted_at = records.jsonGetString(object, "grantedAt") orelse
+            return records.failOutcome(GrantWire, allocator, "field `grantedAt`: expected a string", .{});
+
+        const owned_key = try records.dupe(allocator, key);
+        errdefer records.free(allocator, owned_key);
+        const owned_user = try records.dupe(allocator, user_key);
+        errdefer records.free(allocator, owned_user);
+        const owned_product = try records.dupe(allocator, product_key);
+        errdefer records.free(allocator, owned_product);
+        const owned_granted = try records.dupe(allocator, granted_at);
+        errdefer records.free(allocator, owned_granted);
+
+        var expires_at: ?[]const u8 = null;
+        var access: []const []const u8 = &.{};
+        var prices: []GrantPriceWire = &.{};
+        var budgets: []GrantBudgetWire = &.{};
+
+        // 任何早退路径都由此 defer 统一释放已解析的可选字段，避免泄漏。
+        var committed = false;
+        defer if (!committed) {
+            if (expires_at) |text| records.free(allocator, text);
+            if (access.len != 0) records.freeList(allocator, access);
+            if (prices.len != 0) allocator.free(prices);
+            if (budgets.len != 0) allocator.free(budgets);
+        };
+
+        if (records.jsonGetString(object, "expiresAt")) |text| expires_at = try records.dupe(allocator, text);
+
+        if (object.get("access")) |access_value| {
+            switch (access_value) {
+                .null => {},
+                .array => |array| {
+                    access = switch (try parseStringArray(allocator, array)) {
+                        .value => |items| items,
+                        .failure => |failure| return .{ .failure = failure },
+                    };
+                },
+                else => return records.failOutcome(GrantWire, allocator, "field `access`: expected an array or null", .{}),
+            }
+        }
+
+        if (object.get("prices")) |prices_value| {
+            switch (prices_value) {
+                .null => {},
+                .array => {
+                    prices = switch (try parseRecordArray(GrantPriceWire, allocator, object, "prices")) {
+                        .value => |items| items,
+                        .failure => |failure| return .{ .failure = failure },
+                    };
+                },
+                else => return records.failOutcome(GrantWire, allocator, "field `prices`: expected an array or null", .{}),
+            }
+        }
+
+        if (object.get("budgets")) |budgets_value| {
+            switch (budgets_value) {
+                .null => {},
+                .array => {
+                    budgets = switch (try parseRecordArray(GrantBudgetWire, allocator, object, "budgets")) {
+                        .value => |items| items,
+                        .failure => |failure| return .{ .failure = failure },
+                    };
+                },
+                else => return records.failOutcome(GrantWire, allocator, "field `budgets`: expected an array or null", .{}),
+            }
+        }
+
+        committed = true;
+        return .{ .value = .{
+            .key = owned_key,
+            .user_key = owned_user,
+            .product_key = owned_product,
+            .priority = records.jsonGetInt(i64, object, "priority") orelse 0,
+            .granted_at = owned_granted,
+            .expires_at = expires_at,
+            .access = access,
+            .prices = prices,
+            .budgets = budgets,
+        } };
+    }
+
+    pub fn writeJson(self: *const GrantWire, jw: *std.json.Stringify) !void {
+        try jw.beginObject();
+        try jw.objectField("key");
+        try jw.write(self.key);
+        try jw.objectField("userKey");
+        try jw.write(self.user_key);
+        try jw.objectField("productKey");
+        try jw.write(self.product_key);
+        try jw.objectField("priority");
+        try jw.write(self.priority);
+        try jw.objectField("grantedAt");
+        try jw.write(self.granted_at);
+        try jw.objectField("expiresAt");
+        try jw.write(self.expires_at);
+        try jw.objectField("access");
+        try records.writeStringList(jw, self.access);
+
+        try jw.objectField("prices");
+        try jw.beginArray();
+        for (self.prices) |*price| try price.writeJson(jw);
+        try jw.endArray();
+
+        try jw.objectField("budgets");
+        try jw.beginArray();
+        for (self.budgets) |*budget| try budget.writeJson(jw);
+        try jw.endArray();
+
         try jw.endObject();
     }
 };
@@ -487,8 +696,6 @@ test "目录线上形状经 json 往返转换" {
             defer owned.deinit(allocator);
 
             try std.testing.expectEqual(@as(usize, 1), owned.channels.len);
-            try std.testing.expectEqual(@as(usize, 1), owned.groups.len);
-            try std.testing.expectEqualStrings("default", owned.groups[0].name);
             try std.testing.expectEqual(@as(usize, 1), owned.prices.len);
             try std.testing.expectEqual(@as(f64, 750000.0), owned.prices[0].input_per_m);
 
@@ -500,7 +707,6 @@ test "目录线上形状经 json 往返转换" {
                     var second = round_trip;
                     defer second.deinit(allocator);
                     try std.testing.expectEqualStrings("ch-1", second.channels[0].meta.key);
-                    try std.testing.expectEqual(@as(f64, 1.5), second.groups[0].multiplier);
                 },
                 .failure => |failure| {
                     defer failure.deinit(allocator);

@@ -5,7 +5,7 @@
 //!
 //! 价格来源：模型价格取自目录快照（输入/输出/缓存三列，单位 $/M token）。
 //!
-//! 价格**词汇** —— `ModelPrice` 与 `PriceTable` 端口 —— 住在 `gateway_core::metering`
+//! 价格**词汇** —— `ModelPrice` 与 `PriceTable` 端口 —— 住在 `gateway_core.metering`
 //! 并在此重导出，因为计费域在它自己的表上实现该端口，且不得为此链接本引擎。下面的
 //! 算术（[`priceOf`]，需要 `scanner.TokenCounts`）留在引擎里：那是结算行为，不是
 //! 双方交换的值。
@@ -55,9 +55,8 @@ pub fn priceOf(counts: scanner.TokenCounts, price: *const ModelPrice, group_rati
     // 部分 ceil。
     const snapped = if (@abs(raw - @round(raw)) < 1e-6) @round(raw) else @ceil(raw);
 
-    // Rust 的 `as i64` 对超范围浮点饱和、对 NaN 给 0；Zig 的 `@trunc` 会
-    // panic。这里的显式分支保留了 Rust 的边界语义（价格表/组倍率是配置输入，
-    // 可能被写成极端值）。
+    // 浮点 → i64 的显式边界处理：超范围值饱和、NaN 给 0（`@trunc` 会溢出中断）。
+    // 价格表/组倍率是配置输入，可能被写成极端值。
     if (std.math.isNan(snapped)) return 0;
     const limit: f64 = 9_223_372_036_854_775_808.0; // 2^63
     if (snapped >= limit) return std.math.maxInt(i64);
@@ -69,8 +68,8 @@ pub fn priceOf(counts: scanner.TokenCounts, price: *const ModelPrice, group_rati
 
 /// 由配置支撑的价格表实现。
 ///
-/// Rust 原实现持有 `HashMap<String, ModelPrice>`（`new` 消费它）。Zig 侧由调用方交出
-/// 一组 `(model, price)` 条目，表复制模型键并拥有它们，因此字面量键是安全的。
+/// 由调用方交出一组 `(model, price)` 条目，表复制模型键并拥有它们，
+/// 因此字面量键是安全的。
 pub const ConfigPriceTable = struct {
     allocator: Allocator,
     prices: std.StringHashMapUnmanaged(ModelPrice) = .empty,
@@ -206,8 +205,7 @@ const test_metering_tests_pricing = struct {
         try std_ct.testing.expect(table.lookup("gpt-4o", "vip") != null);
         try std_ct.testing.expect(table.lookup("unknown-model", "vip") == null);
 
-        // 端口形状（Rust 的 `impl PriceTable for ConfigPriceTable`）：调用方只拿 vtable
-        // 也能按模型命中。
+        // 端口形状：调用方只拿 vtable 也能按模型命中。
         const port = metering.pricing.PriceTable.from(metering.pricing.ConfigPriceTable, &table);
         try std_ct.testing.expect(port.lookup("gpt-4o", "default") != null);
         try std_ct.testing.expect(port.lookup("unknown-model", "default") == null);
@@ -233,8 +231,8 @@ const test_metering_tests_pricing = struct {
         try std_ct.testing.expectEqual(@as(i64, 1_200), metering.pricing.priceOf(counts, &price, 1.0));
     }
 
-    // 边界：Rust 的 `as i64` 对超范围浮点**饱和**、对 NaN 给 0；Zig 的显式分支必须
-    // 复现同一语义（价格/组倍率是配置输入，可能被写成极端值）。
+    // 边界：浮点 → i64 对超范围值**饱和**、对 NaN 给 0；显式分支必须复现这一语义
+    // （价格/组倍率是配置输入，可能被写成极端值）。
     test "价格转换的饱和行为与 Rust `as i64` 一致" {
         const price = ModelPrice{
             .input = std_ct.math.floatMax(f64),
@@ -245,7 +243,7 @@ const test_metering_tests_pricing = struct {
         const counts = TokenCounts{ .prompt = std_ct.math.maxInt(u64) };
         // 输入成本溢出到 +inf → 饱和到 i64 上界。
         try std_ct.testing.expectEqual(std_ct.math.maxInt(i64), metering.pricing.priceOf(counts, &price, 1.0));
-        // NaN 组倍率 → NaN → Rust 的 `NaN as i64` = 0。
+        // NaN 组倍率 → NaN → 转换结果为 0。
         try std_ct.testing.expectEqual(@as(i64, 0), metering.pricing.priceOf(counts, &price, std_ct.math.nan(f64)));
     }
 };

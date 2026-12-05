@@ -112,9 +112,9 @@ pub const CachedUsage = struct {
 /// 一条缓存响应：面向客户端的响应体（已转换为客户端的
 /// 入站协议形状），外加重放时完全一致地结算所需的一切。
 ///
-/// 与 Rust 的 `Arc<CachedResponse>` 一样采用引用计数：存储持有一个
-/// 引用，`lookup` 再交出另一个，因此即使调用方正在读取时条目被驱逐，
-/// 它仍保持有效，直到该调用方调用 `release`。
+/// 条目采用引用计数：存储持有一个引用，`lookup` 再交出另一个，
+/// 因此即使调用方正在读取时条目被驱逐，它仍保持有效，
+/// 直到该调用方调用 `release`。
 pub const CachedResponse = struct {
     allocator: std.mem.Allocator,
     refs: std.atomic.Value(u32) = .init(1),
@@ -222,7 +222,7 @@ pub const ResponseCache = struct {
     /// 存储接管后的插入失败也会由存储释放它。
     pub fn store(self: *ResponseCache, key: CacheKey, response: CachedResponse) std.mem.Allocator.Error!void {
         if (response.body.len > self.max_entry_bytes) {
-            // 与 Rust 调试日志一致：被拒绝的值会被释放。
+            // 被拒绝的值会被释放。
             var dropped = response;
             dropped.deinitFields(response.allocator);
             return;
@@ -470,29 +470,27 @@ test {
 
 // ---- 来自 cache/tests/hash_consistency.zig 的就地测试 ----
 const test_cache_tests_hash_consistency = struct {
-    // 哈希候选比较的共享测试框架（Zig 移植）。
+    // 哈希候选比较的共享测试框架。
     //
     // 候选算法、送入每个哈希的精确字节布局和样本语料集中在一处定义，
-    // 因此缓存键的隔离语义使用与 Rust `benches/support/hash_candidates.rs`
-    // 框架相同的输入来断言。
+    // 因此缓存键的隔离语义始终用同一份输入来断言。
     //
     // 每个候选都对同一个预编码缓冲区做哈希：隔离字段和请求体，
     // 各自带有 8 字节大端长度前缀。前缀用于防止边界碰撞
     // （`("u-1","23gpt-4o")` 与 `("u-123","gpt-4o")`），因此各候选间
     // 必须完全一致 —— 否则比较衡量的是不同语义，而不是不同哈希函数。
     //
-    // ## Zig 侧替换（明示，不静默）
+    // ## 候选名单与替换（明示，不静默）
     //
-    // Rust 框架测量了 `blake3`、`xxhash-rust`、`siphasher`、`ahash` 和
-    // `foldhash`。Zig 0.17 的 std_ct 提供 SHA-256、BLAKE3、SipHash-2-4（128 位）和
-    // XXH3-64，但没有 XXH3-128、ahash 或 foldhash。移植保留相同的
-    // 候选名单和相同的可观察属性：
+    // std_ct 提供 SHA-256、BLAKE3、SipHash-2-4（128 位）和 XXH3-64，
+    // 但没有 XXH3-128、ahash 或 foldhash，因此后者用替代实现顶替；
+    // 候选名单与可观察属性保持不变：
     //
     // - `xxh3_128` 由两个使用不同种子的 64 位 XXH3 通道组合而成
     //   （16 字节输出）。它是确定性的 128 位指纹，宽度/确定性/碰撞/隔离
-    //   断言考察的正是这一点；它与 Rust XXH3-128 摘要并非逐字节相同。
+    //   断言考察的正是这一点。
     // - `ahash_fixed` 和 `foldhash_fixed` 被声明为跨进程不稳定
-    //   （本测试锁定的上游策略），此处用固定种子的 std_ct 哈希器计算，
+    //   （本测试锁定的策略），此处用固定种子的 std_ct 哈希器计算，
     //   使机械断言仍可运行。
     //
     // SHA-256 仍是生产基线，并对照 `hash_consistency.zig` 中发布的
@@ -604,7 +602,7 @@ const test_cache_tests_hash_consistency = struct {
                     return gpa.dupe(u8, &out);
                 },
                 .siphash24_128 => {
-                    // 固定密钥（k0、k1 来自 Rust 框架，小端）；带随机密钥的
+                    // 固定密钥（小端）；带随机密钥的
                     // 键控哈希无法作为共享缓存键。
                     const key = [_]u8{
                         0x00, 0x0b, 0x00, 0x05, 0x00, 0x09, 0x00, 0x07,
@@ -619,8 +617,9 @@ const test_cache_tests_hash_consistency = struct {
                     return gpa.dupe(u8, &out);
                 },
                 .ahash_fixed, .foldhash_fixed => {
-                    // 替代实现：Zig std_ct 没有 ahash/foldhash。固定种子保证
-                    // 进程内确定；使其不具备共享键资格的是声明的稳定性标志。
+                    // 替代实现：std_ct 没有对应的哈希器，改用 Wyhash。
+                    // 固定种子保证进程内确定；使其不具备共享键资格的是
+                    // 声明的稳定性标志。
                     var hasher = std_ct.hash.Wyhash.init(0);
                     hasher.update(input);
                     var out: [8]u8 = undefined;

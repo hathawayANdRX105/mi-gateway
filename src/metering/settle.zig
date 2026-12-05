@@ -3,7 +3,7 @@
 //! 非流式响应体的 `finish_reason` / `usage` 提取现在住在 [`usage`]
 //! （`extractFinishReason` / `extractUsage`）；本文件只保留 [`settleEvent`]。
 //!
-//! 调用方：`gateway_forward` 的结算点 —— 流式路径的 `stream::finish` 与非流式
+//! 调用方：`gateway_forward` 的结算点 —— 流式路径的 `stream.finish` 与非流式
 //! 成功/失败出口上的 stage telemetry 钩子。sink 持久化事件（并赋值记录身份：sync
 //! key / 版本 / origin / 时间）；observe 直接从存储表聚合，不阻塞转发。
 
@@ -33,7 +33,7 @@ const scanner = @import("scanner.zig");
 /// 记录身份（去重键 / schema 版本 / origin / 时间戳）**不**在这里赋值：sink 实现
 /// 在持久化时赋值，唯一性与去重属于事件消费方。
 ///
-/// `allocator` 拥有返回事件里的全部字符串（Rust 的 `String` 分配在此显式化），
+/// `allocator` 拥有返回事件里的全部字符串（所有权显式交给调用方），
 /// 调用方用 [`UsageEvent.deinit`] 释放。
 pub fn settleEvent(
     allocator: Allocator,
@@ -52,6 +52,7 @@ pub fn settleEvent(
     status_code: u16,
     error_message: ?[]const u8,
     finish_reason: ?[]const u8,
+    grant_key: []const u8,
 ) Allocator.Error!UsageEvent {
     // 组倍率完全来自调用方传入的 group_ratio。
     const price = price_table.lookup(public_model, group) orelse pricing.ModelPrice{
@@ -89,6 +90,8 @@ pub fn settleEvent(
 
     // 生效分组就是本次结算传入的组；记录里必须带真实组名，而不是空串。
     event.group_id = try records.dupe(allocator, group);
+    // 命中权益时记录 grant_key，控制面据此写回预算。
+    event.grant_key = try records.dupe(allocator, grant_key);
 
     event.token_key = try records.dupe(allocator, hold.token_key);
     event.user_key = try records.dupe(allocator, hold.user_key);
@@ -145,7 +148,7 @@ const test_metering_tests_settle_group = struct {
 
     /// 内存 sink mock（与应用侧实现同形状）：可以收集结算产物。
     ///
-    /// `submit` 拿到的是借用事件：mock 深拷贝并拥有副本，调用方随后仍释放自己的事件。
+    /// `submit` 拿到的事件不持有所有权：mock 深拷贝并拥有副本，调用方随后仍释放自己的事件。
     const VecSink = struct {
         allocator: std_ct.mem.Allocator,
         events: std_ct.ArrayList(UsageEvent) = .empty,
@@ -174,24 +177,7 @@ const test_metering_tests_settle_group = struct {
         defer attribution.deinit(gpa);
 
         const counts = TokenCounts{ .prompt = 1_000_000 };
-        var event = try metering.settleEvent(
-            gpa,
-            counts,
-            true,
-            "vip",
-            2.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var event = try metering.settleEvent(gpa, counts, true, "vip", 2.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, null, "");
         defer event.deinit(gpa);
         // $30/M × 1M × 组倍率 2 = $60 → 60 * 500_000 = 30_000_000
         try std_ct.testing.expectEqual(@as(i64, 30_000_000), event.cost);
@@ -201,24 +187,7 @@ const test_metering_tests_settle_group = struct {
         try std_ct.testing.expect(event.is_stream);
 
         // 默认组回落到 $15/M、ratio 1.0 → 7_500_000
-        var baseline_event = try metering.settleEvent(
-            gpa,
-            counts,
-            false,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var baseline_event = try metering.settleEvent(gpa, counts, false, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, null, "");
         defer baseline_event.deinit(gpa);
         try std_ct.testing.expectEqual(@as(i64, 7_500_000), baseline_event.cost);
         try std_ct.testing.expect(!baseline_event.is_stream);
@@ -238,45 +207,11 @@ const test_metering_tests_settle_group = struct {
         defer attribution.deinit(gpa);
 
         const counts = TokenCounts{ .prompt = 1000, .completion = 500 };
-        var free_event = try metering.settleEvent(
-            gpa,
-            counts,
-            false,
-            "vip",
-            2.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "free-model",
-            "free",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var free_event = try metering.settleEvent(gpa, counts, false, "vip", 2.0, &attribution, price_table, "ch", "ru", "free-model", "free", 0, 0, 200, null, null, "");
         defer free_event.deinit(gpa);
         try std_ct.testing.expectEqual(@as(i64, 0), free_event.cost);
 
-        var failed_event = try metering.settleEvent(
-            gpa,
-            counts,
-            false,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            500,
-            "upstream exploded",
-            null,
-        );
+        var failed_event = try metering.settleEvent(gpa, counts, false, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 500, "upstream exploded", null, "");
         defer failed_event.deinit(gpa);
         try std_ct.testing.expectEqual(@as(u16, 500), failed_event.status_code);
         try std_ct.testing.expectEqualStrings("upstream exploded", failed_event.error_message.?);
@@ -292,24 +227,7 @@ const test_metering_tests_settle_group = struct {
         defer sink.deinit();
 
         const counts = TokenCounts{ .prompt = 100, .completion = 50 };
-        var event = try metering.settleEvent(
-            gpa,
-            counts,
-            false,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var event = try metering.settleEvent(gpa, counts, false, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, null, "");
         defer event.deinit(gpa);
         sink.sink().submit(&event);
 
@@ -330,45 +248,11 @@ const test_metering_tests_settle_group = struct {
         defer attribution.deinit(gpa);
 
         const counts = TokenCounts{ .prompt = 1, .completion = 1 };
-        var with_reason = try metering.settleEvent(
-            gpa,
-            counts,
-            false,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            "stop",
-        );
+        var with_reason = try metering.settleEvent(gpa, counts, false, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, "stop", "");
         defer with_reason.deinit(gpa);
         try std_ct.testing.expectEqualStrings("stop", with_reason.finish_reason.?);
 
-        var without_reason = try metering.settleEvent(
-            gpa,
-            counts,
-            false,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var without_reason = try metering.settleEvent(gpa, counts, false, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, null, "");
         defer without_reason.deinit(gpa);
         try std_ct.testing.expectEqual(@as(?[]const u8, null), without_reason.finish_reason);
     }
@@ -398,43 +282,9 @@ const test_metering_tests_settle_group = struct {
             .prompt_includes_cache = base.prompt_includes_cache,
         };
 
-        var plain = try metering.settleEvent(
-            gpa,
-            base,
-            true,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var plain = try metering.settleEvent(gpa, base, true, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, null, "");
         defer plain.deinit(gpa);
-        var with_details = try metering.settleEvent(
-            gpa,
-            detailed,
-            true,
-            "default",
-            1.0,
-            &attribution,
-            price_table,
-            "ch",
-            "ru",
-            "gpt-4o",
-            "gpt-4o",
-            0,
-            0,
-            200,
-            null,
-            null,
-        );
+        var with_details = try metering.settleEvent(gpa, detailed, true, "default", 1.0, &attribution, price_table, "ch", "ru", "gpt-4o", "gpt-4o", 0, 0, 200, null, null, "");
         defer with_details.deinit(gpa);
 
         try std_ct.testing.expectEqual(@as(u64, 20), with_details.cache_creation_tokens);

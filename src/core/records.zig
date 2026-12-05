@@ -3,11 +3,9 @@
 //! 存储无关的记录：渠道目录项、路由单元、身份与用量事件。消费方持久化层
 //! 把这些映射到自己的表；这里不认识任何数据库。
 //!
-//! Rust 原 crate 用 serde 派生每个记录的 (de)serialization；Zig 侧没有 serde，
-//! 因此每个记录自带 `fromJson` / `toJson`，逐字段映射 **camelCase 线上键名**，
-//! 语义与 serde 的 `#[serde(rename_all = "camelCase")]` 一致（缺省字段用文档默认值，
-//! 未知键忽略）。字符串一律复制进调用方传入的 allocator，`deinit` 负责释放，
-//! 所有权因此是显式的——这是 Rust `String`/`Vec` 所有权在 Zig 下的对应物。
+//! 每个记录自带 `fromJson` / `toJson`，逐字段映射 **camelCase 线上键名**
+//!（缺省字段用文档默认值，未知键忽略）。字符串一律复制进调用方传入的
+//! allocator，`deinit` 负责释放，所有权因此是显式的。
 //!
 //! ## 子模块
 //!
@@ -37,13 +35,13 @@ pub const RouteUnitRecord = routing.RouteUnitRecord;
 pub const UsageEvent = usage.UsageEvent;
 
 // ============================================================================
-// ParseFailure / ParseOutcome — serde 错误消息的 Zig 对应物
+// ParseFailure / ParseOutcome — JSON 解析错误消息的值类型
 // ============================================================================
 
 /// 一次解析失败：带人类可读原因的堆分配消息（调用方 `deinit`）。
 ///
-/// Rust 的 `Result<T, serde_json::Error>` 在 Zig 里不能塞进 `error` 集（Zig 的
-/// error 不携带负载），所以失败以值的形式返回，消息本身保真。
+/// JSON 解析失败不能塞进 Zig 的 `error` 集（error 不携带负载），所以失败以
+/// 值的形式返回，消息本身保真。
 pub const ParseFailure = struct {
     message: []u8,
 
@@ -60,7 +58,7 @@ pub const ParseFailure = struct {
     }
 };
 
-/// `Result<T, ParseFailure>` 的 Zig 形状。
+/// 解析结果：成功带值，失败带 [`ParseFailure`]。
 pub fn ParseOutcome(comptime T: type) type {
     return union(enum) {
         value: T,
@@ -87,7 +85,7 @@ pub fn failOutcome(comptime T: type, allocator: Allocator, comptime fmt: []const
 }
 
 /// 对拥有资源的记录调用 `deinit`；标量按值处理。
-/// 切片可能借用，也可能拥有嵌套资源，必须由调用方显式释放。
+/// 切片可能引用外部数据，也可能拥有嵌套资源，必须由调用方显式释放。
 pub fn deinitValue(comptime T: type, value: *T, allocator: Allocator) void {
     switch (@typeInfo(T)) {
         .@"struct", .@"union", .@"enum", .@"opaque" => {
@@ -112,10 +110,10 @@ pub fn dupeValue(comptime T: type, value: T, allocator: Allocator) Allocator.Err
 }
 
 // ============================================================================
-// DateTime — chrono::DateTime<Utc> 的词汇对应物
+// DateTime — UTC 时间戳词汇
 // ============================================================================
 
-/// UTC 时间戳，毫秒精度（Rust 侧是 `chrono::DateTime<Utc>`）。
+/// UTC 时间戳，毫秒精度。
 ///
 /// 线上形状是 RFC3339（`toRfc3339` / `parse`）；毫秒以下的纳秒位在移植中截断
 /// ——数据面只用到毫秒级时间。解析时区偏移（`Z` / `±HH:MM`）并归一化到 UTC。
@@ -376,7 +374,7 @@ pub fn jsonGetFloat(object: std.json.ObjectMap, key: []const u8) ?f64 {
     };
 }
 
-/// 整数读取：只接受 JSON 整数（与 serde 对整数类型拒绝浮点的行为一致）。
+/// 整数读取：只接受 JSON 整数，拒绝浮点。
 pub fn jsonGetInt(comptime T: type, object: std.json.ObjectMap, key: []const u8) ?T {
     const value = object.get(key) orelse return null;
     const raw: i64 = switch (value) {

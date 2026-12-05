@@ -1,24 +1,23 @@
 //! # gateway_core —— 网关数据面的词汇与端口
 //!
 //! 每个数据面消费方共享的唯一真源：引擎传递这些类型，管理面点名它们却不依赖任何
-//! 引擎，`gateway-facade` 重导出整个面，消费方只依赖一个 crate。
+//! 引擎，`gateway-facade` 重导出整个面，消费方只依赖一个模块。
 //!
 //! 这里只有两类东西：
 //!
 //! - **词汇**：双方传递的纯数据 —— 目录记录、快照、重试策略、超时、健康与计量
 //!   词汇、代理节点、协议方言、用量事件、错误码表。
 //! - **端口**：管理面对运行中数据面执行的少量操作（账本、结算 sink、价格表、
-//!   派发/健康/代理池句柄）。引擎保留自己更丰富的 trait；这里只有消费方真正调用
+//!   派发/健康/代理池句柄）。引擎保留自己更丰富的接口；这里只有消费方真正调用
 //!   的东西。
 //!
 //! ## 依赖纪律（硬规则）
 //!
-//! 只有纯数据与纯序列化依赖。Rust 侧是 serde / serde_json / chrono / thiserror /
-//! base64 / url / percent-encoding，加上 arc-swap / dashmap。禁用 tokio / axum /
-//! reqwest / 任何引擎 crate —— 正是这一点让契约面保持 wasm-safe、不让实现重新长
+//! 只有纯数据与纯序列化依赖（JSON、base64、Uri、时间戳、错误文本）。禁用
+//! 任何引擎模块 —— 正是这一点让契约面保持 wasm-safe、不让实现重新长
 //! 回表面里。
 //!
-//! Zig 移植：仅依赖 `std`（JSON、base64、Uri、格式化、原子锁）。crate 内用相对
+//! Zig 移植：仅依赖 `std`（JSON、base64、Uri、格式化、原子锁）。模块内用相对
 //! 文件 import，因此 build.zig 只需为本模块（名 `gateway_core`）指定
 //! `root_source_file = src/core/root.zig`，无需任何 import 依赖。
 //!
@@ -40,7 +39,7 @@ const std = @import("std");
 
 pub const dispatch = @import("dispatch.zig");
 pub const egress = @import("egress.zig");
-/// Rust 的 `error` 模块；`error` 是 Zig 关键字，故用引号标识符保留原名。
+/// `error` 是 Zig 关键字，故模块名用 `errors`，文件名保留 `error.zig`。
 pub const errors = @import("error.zig");
 pub const failure_scope = @import("failure_scope.zig");
 pub const gate = @import("gate.zig");

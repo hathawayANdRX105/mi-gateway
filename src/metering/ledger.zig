@@ -4,20 +4,15 @@
 //! `resolve_funding_source.go`（钱包/订阅双资金来源）。V1：单一钱包余额槽；
 //! V2：订阅窗口（由计费域签发）。
 //!
-//! ## Zig 侧替换（明示，不静默）
+//! ## 设计要点
 //!
-//! Rust 用 `Arc<Mutex<HashMap>>` + `AtomicU64`。Zig 0.17 的阻塞锁移进了 `std.Io`
-//! （需要 `Io` 参数），而 [`gateway_core.metering.Ledger`] 端口的 vtable 不带 `Io`，
-//! 因此与 `gateway_core.gate` 一致，用 [`gateway_core.gate.SpinLock`]（一把真原子
-//! 互斥）保护余额表与预扣表。锁序与 Rust 相同：`balances` → `holds`；`release` 先
-//! 释放 `holds` 再取 `balances`，绝不嵌套反向。
+//! [`gateway_core.metering.Ledger`] 端口的 vtable 不带 `Io`，而 Zig 0.17 的阻塞锁
+//! 移进了 `std.Io`（需要 `Io` 参数），因此与 `gateway_core.gate` 一致，用
+//! [`gateway_core.gate.SpinLock`]（一把真原子互斥）保护余额表与预扣表。锁序：
+//! `balances` → `holds`；`release` 先释放 `holds` 再取 `balances`，绝不嵌套反向。
 //!
-//! Rust 的 `Mutex` 中毒（poison）在 Zig 没有对应物：Rust 侧中毒即 panic（半更新账本
-//! 会把钱算错），Zig 侧不存在“半更新后仍可获取”的状态，故无需处理。
-//!
-//! 所有内部分配失败都按 Rust 的分配失败语义处理（abort/panic）：端口签名不携带
-//! error union（[`gateway_core.metering.PreholdOutcome`] 只有 hold/insufficient），
-//! 与 Rust 的 `String::to_string` 在 OOM 时终止进程一致。
+//! 所有内部分配失败都终止进程：端口签名不携带 error union
+//! （[`gateway_core.metering.PreholdOutcome`] 只有 hold/insufficient）。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -26,11 +21,11 @@ const gateway_core = @import("gateway_core");
 const gate = gateway_core.gate;
 const metering = gateway_core.metering;
 
-/// 结算投递端口 —— 端口住在注入面；在此重导出，使历史上的
-/// `gateway_metering::ledger::SettleSink` 路径继续可解析。
+/// 结算投递端口 —— 端口住在注入面；在此重导出，使 `ledger.SettleSink` 路径
+/// 继续可解析。
 pub const SettleSink = metering.SettleSink;
 
-/// 准入账本端口：从 `gateway_core::metering` 重导出，使管理面（api-gateway-state）
+/// 准入账本端口：从 `gateway_core.metering` 重导出，使管理面（api-gateway-state）
 /// 不必依赖计量引擎就能命名它。
 pub const Hold = metering.Hold;
 pub const Insufficient = metering.Insufficient;
@@ -47,8 +42,8 @@ fn BalanceLedgerImpl(comptime T: type) type {
 
 /// 余额查询侧 —— 对账本可用额度的只读访问。
 ///
-/// Rust 的 `trait BalanceLedger: Ledger` 在 Zig 里是一个组合端口：内嵌 [`Ledger`]
-/// 端口加一个 `available` 函数表项。实现必须同时满足两侧（通常经 [`from`] 生成）。
+/// 组合端口：内嵌 [`Ledger`] 端口加一个 `available` 函数表项。实现必须同时
+/// 满足两侧（通常经 [`from`] 生成）。
 pub const BalanceLedger = struct {
     ledger: Ledger,
     context: *anyopaque,
@@ -97,7 +92,7 @@ pub const MemoryLedger = struct {
         return .{ .allocator = allocator };
     }
 
-    /// 释放两张表（Rust `Drop` 的对应物）。调用时必须没有其它线程在用。
+    /// 释放两张表。调用时必须没有其它线程在用。
     pub fn deinit(self: *MemoryLedger) void {
         self.balances_lock.lock();
         var balance_iterator = self.balances.iterator();
@@ -299,7 +294,7 @@ pub const MemoryLedger = struct {
     }
 };
 
-/// 端口不携带 error union，内部分配失败按 Rust 的分配失败语义终止进程。
+/// 端口不携带 error union，内部分配失败终止进程。
 fn allocationFailed() noreturn {
     @panic("memory ledger: allocation failed");
 }
@@ -308,7 +303,7 @@ const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/ledger.zig 的就地测试 ----
 const test_metering_tests_ledger = struct {
-    // 账本测试 —— 验证 prehold、settle 与 release（`tests/ledger.rs` 的逐项平移）。
+    // 账本测试 —— 验证 prehold、settle 与 release（逐项平移自原测试套件）。
 
     const std_ct = @import("std");
 
@@ -316,7 +311,7 @@ const test_metering_tests_ledger = struct {
 
     const metering_ct = @import("root.zig");
 
-    /// `Result::unwrap` 的对应物：成功取凭据，余额不足则让测试失败。
+    /// 成功取凭据，余额不足则让测试失败。
     fn expectHold(outcome: anytype) !metering_ct.Hold {
         return switch (outcome) {
             .hold => |hold| hold,
@@ -324,9 +319,9 @@ const test_metering_tests_ledger = struct {
         };
     }
 
-    // 并发语义：Rust 的 `MemoryLedger` 是 `Arc<Mutex<..>>`（`Send + Sync`），预扣/结算
-    // 必须原子。四个线程各自反复「预扣 100 → 按实际 100 结算」（每次净扣 100），最终
-    // 余额必须精确等于 初值 - 4×250×100；锁缺失时余额会漂移、映射表也会被并发写坏。
+    // 并发语义：预扣/结算必须原子。四个线程各自反复「预扣 100 → 按实际 100 结算」
+    // （每次净扣 100），最终余额必须精确等于 初值 - 4×250×100；锁缺失时余额会漂移、
+    // 映射表也会被并发写坏。
     const StressContext = struct {
         ledger: *MemoryLedger,
         gpa: std_ct.mem.Allocator,
@@ -546,9 +541,8 @@ const test_metering_tests_ledger = struct {
         );
     }
 
-    // 端口层：Rust 测试里的 `ledger.prehold(...)` 是 trait 方法调用，所以这里经
-    // `BalanceLedger`（`Ledger` + `available` 的组合端口）走一遍完整生命周期，证明
-    // vtable 适配器真的把四个操作与只读查询接到 `MemoryLedger` 上。
+    // 端口层：这里经 `BalanceLedger`（`Ledger` + `available` 的组合端口）走一遍
+    // 完整生命周期，证明 vtable 适配器真的把四个操作与只读查询接到 `MemoryLedger` 上。
     test "账本端口覆盖完整生命周期" {
         const gpa = std_ct.testing.allocator;
         var ledger = MemoryLedger.init(gpa);

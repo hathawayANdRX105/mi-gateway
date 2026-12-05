@@ -5,21 +5,20 @@
 //! 在不依赖 `gateway-gate` 的前提下构造 token / user / quota / group / pricing
 //! 快照。
 //!
-//! Rust 侧存成 `Arc<ArcSwap<T>>`（`SharedSnapshot*` 别名）：reload 路径把新值存进
-//! **同一个**实例，所有持有者（闸门、结算 sink、reload 路由）无需重建组件就能
-//! 看到新数据。Zig 侧用 [`SharedSnapshot`]（堆上装箱的代 + 自旋锁保护当前指针）
-//! 表达同一语义，并额外给读者发租约：被替换的旧代在最后一个读者释放时回收，
-//! 因此热重载不会随重载次数累积内存。
+//! 快照存进 [`SharedSnapshot`]（堆上装箱的代 + 自旋锁保护当前指针）：reload
+//! 路径把新值存进**同一个**实例，所有持有者（闸门、结算 sink、reload 路径）
+//! 无需重建组件就能看到新数据。读者额外拿租约：被替换的旧代在最后一个读者
+//! 释放时回收，因此热重载不会随重载次数累积内存。
 //!
-//! 并发：Rust 侧这些结构靠 `DashMap` 提供内部可变性与线程安全。Zig 标准库在
-//! 0.17 把阻塞锁移进 `std.Io`（需要 `Io` 参数），所以此处用 [`SpinLock`]
-//! （`std.atomic.Mutex` + 自旋）保持 “`&self` 更新、跨线程安全” 的同一契约。
+//! 并发：这些结构靠 [`SpinLock`]（`std.atomic.Mutex` + 自旋）提供内部可变性与
+//! 线程安全。Zig 标准库在 0.17 把阻塞锁移进 `std.Io`（需要 `Io` 参数），
+//! 所以此处自旋，保持 “`&self` 更新、跨线程安全” 的契约。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const records = @import("records.zig");
 
-/// 自旋锁：`DashMap` 分片锁在本移植中的对应物。
+/// 自旋锁：每个快照哈希表一把的轻量锁。
 ///
 /// 临界区只覆盖一次哈希表操作（微秒级），自旋是合适的；它不是给长临界区用的。
 pub const SpinLock = struct {
@@ -130,14 +129,14 @@ pub const TokenSnapshot = struct {
         return removed.value;
     }
 
-    /// 查询（浅拷贝；字符串借用快照存储，条目被移除/替换前有效）。
+    /// 查询（浅拷贝；字符串引用快照存储，条目被移除/替换前有效）。
     pub fn lookup(self: *TokenSnapshot, hash: *const [32]u8) ?TokenEntry {
         self.lock.lock();
         defer self.lock.unlock();
         return self.by_hash.get(hash.*);
     }
 
-    /// 查询指针（借用；下一次变更前有效）。
+    /// 查询指针（引用快照存储；下一次变更前有效）。
     pub fn lookupPtr(self: *TokenSnapshot, hash: *const [32]u8) ?*const TokenEntry {
         self.lock.lock();
         defer self.lock.unlock();
@@ -203,7 +202,7 @@ pub const UserSnapshot = struct {
         return removed.value;
     }
 
-    /// 查询（浅拷贝；字符串借用快照存储）。
+    /// 查询（浅拷贝；字符串引用快照存储）。
     pub fn lookup(self: *UserSnapshot, user_key: []const u8) ?records.UserRecord {
         self.lock.lock();
         defer self.lock.unlock();
@@ -240,9 +239,9 @@ pub const internal_units_per_dollar: f64 = 500_000.0;
 
 /// 计价快照。查询：(model, group) → (model, default) → (model, wildcard) → null。
 ///
-/// 键结构是 model → group → row，而不是 `(String, String)` 元组键：元组键无法被
-/// 借用，每次计价查询（每个计费请求一次）都得为探查 map 分配两个 `String`。
-/// 嵌套 map 用 `&str` 探查。
+/// 键结构是 model → group → row，而不是 `(model, group)` 拼接键：拼接键无法
+/// 直接用切片探查，每次计价查询（每个计费请求一次）都得分配两个新键。
+/// 嵌套哈希表用 `[]const u8` 切片键探查，零分配。
 ///
 /// 所有操作都是哈希表单次探查；`n` = 价格行数。
 pub const PricingSnapshot = struct {
@@ -311,7 +310,7 @@ pub const PricingSnapshot = struct {
 
     /// 精确 `(model, group)` 行，依次回退到该模型的 [`pricing_baseline_group`] 桶与
     /// [`pricing_wildcard_group`] 桶。
-    /// 开销：O(1)，零分配（查询借用两个键）。
+    /// 开销：O(1)，零分配（查询只引用两个键）。
     pub fn lookup(self: *PricingSnapshot, model: []const u8, group: []const u8) ?PriceRow {
         self.lock.lock();
         defer self.lock.unlock();
@@ -442,7 +441,7 @@ pub const QuotaSnapshot = struct {
         gop.value_ptr.* = amount;
     }
 
-    /// 余额增减（饱和运算，与 Rust `saturating_add` 一致）。
+    /// 余额增减（饱和运算）。
     pub fn add(self: *QuotaSnapshot, token_key: []const u8, delta: i64) Allocator.Error!void {
         const owned = try self.allocator.dupe(u8, token_key);
         errdefer self.allocator.free(owned);
@@ -508,120 +507,197 @@ pub const QuotaSnapshot = struct {
     }
 };
 
-// ============================================================================
-// GroupSnapshot —— 组名 → GroupEntry（组级模型白名单 + 倍率）
-// ============================================================================
+pub const GrantBudget = struct {
+    target: []const u8,
+    unit: []const u8,
+    period: []const u8,
+    limit_value: i64,
+    used_value: i64,
 
-/// 一个组的配置：组级模型白名单与组倍率（`api_groups` 的组语义）。
-pub const GroupEntry = struct {
-    /// 该组允许的模型名，支持与闸门模型匹配器相同的尾部 `*` 通配；空 = 该组
-    /// 不限制模型。
-    allowed_models: []const []const u8 = &.{},
-    /// 组倍率，默认 1.0（中性值，不放大计费）。
-    multiplier: f64 = 1.0,
-    /// 管理台启用位（对应 `api_groups.status = 1`）；false = 管理台禁用，
-    /// 闸门拒绝该组的所有请求（见 [`GroupSnapshot.isDisabled`]）。
-    enabled: bool = true,
-
-    pub const initial: GroupEntry = .{};
-
-    pub fn deinit(self: *const GroupEntry, allocator: Allocator) void {
-        records.freeList(allocator, self.allowed_models);
-    }
-
-    pub fn deepDupe(self: GroupEntry, allocator: Allocator) Allocator.Error!GroupEntry {
-        return .{
-            .allowed_models = try records.dupeList(allocator, self.allowed_models),
-            .multiplier = self.multiplier,
-            .enabled = self.enabled,
-        };
+    pub fn deinit(self: *const GrantBudget, allocator: Allocator) void {
+        allocator.free(self.target);
+        allocator.free(self.unit);
+        allocator.free(self.period);
     }
 };
 
-/// 组快照（组名 → [`GroupEntry`]）。
-///
-/// 与其他快照不同（`DashMap` 内部可变 + 增量 `&self` upsert），组是低频配置、
-/// 由 sync 整体推送，因此用普通 `HashMap` + `&mut self` upsert：reload 路径构建
-/// 全新快照并整体替换，这样 `allowedModels` 可以零拷贝返回切片。
-pub const GroupSnapshot = struct {
-    allocator: Allocator,
-    by_name: std.StringHashMap(GroupEntry),
+/// 一行商品价目（内部单位/M）与倍率。
+pub const GrantPrice = struct {
+    model_pattern: []const u8,
+    price: PriceRow,
+    multiplier: f64 = 1.0,
 
-    pub fn init(allocator: Allocator) GroupSnapshot {
-        return .{ .allocator = allocator, .by_name = std.StringHashMap(GroupEntry).init(allocator) };
+    pub fn deinit(self: *const GrantPrice, allocator: Allocator) void {
+        allocator.free(self.model_pattern);
+    }
+};
+
+/// 用户持有的一次发放实例。
+pub const GrantEntry = struct {
+    key: []const u8,
+    user_key: []const u8,
+    product_key: []const u8,
+    priority: i64 = 0,
+    granted_at: []const u8,
+    expires_at: ?[]const u8 = null,
+    access: []const []const u8 = &.{},
+    prices: []GrantPrice = &.{},
+    budgets: []GrantBudget = &.{},
+
+    pub fn deinit(self: *const GrantEntry, allocator: Allocator) void {
+        allocator.free(self.key);
+        allocator.free(self.user_key);
+        allocator.free(self.product_key);
+        allocator.free(self.granted_at);
+        if (self.expires_at) |text| allocator.free(text);
+        for (self.access) |item| allocator.free(item);
+        if (self.access.len != 0) allocator.free(self.access);
+        for (self.prices) |*price| price.deinit(allocator);
+        if (self.prices.len != 0) allocator.free(self.prices);
+        for (self.budgets) |*budget| budget.deinit(allocator);
+        if (self.budgets.len != 0) allocator.free(self.budgets);
+    }
+};
+
+/// 按用户索引的权益快照；候选解析是纯内存线性扫描（单用户权益数量很小）。
+pub const GrantSnapshot = struct {
+    allocator: Allocator,
+    lock: SpinLock = .{},
+    by_user: std.StringHashMap(std.ArrayListUnmanaged(GrantEntry)),
+
+    pub fn init(allocator: Allocator) GrantSnapshot {
+        return .{ .allocator = allocator, .by_user = std.StringHashMap(std.ArrayListUnmanaged(GrantEntry)).init(allocator) };
     }
 
-    pub fn deinit(self: *GroupSnapshot) void {
-        var iterator = self.by_name.iterator();
+    pub fn deinit(self: *GrantSnapshot) void {
+        var iterator = self.by_user.iterator();
         while (iterator.next()) |entry| {
             self.allocator.free(entry.key_ptr.*);
+            for (entry.value_ptr.items) |*grant| grant.deinit(self.allocator);
             entry.value_ptr.deinit(self.allocator);
         }
-        self.by_name.deinit();
+        self.by_user.deinit();
     }
 
-    /// 插入或覆盖一个组的配置（接管 `name` 与 `entry` 所有权）。
-    ///
-    /// 倍率是金融乘数；非法值（≤0 / NaN / inf）在控制面写入侧校验，这里是第二道
-    /// 防线，防止脏数据经 sync 进入快照污染计费 —— 非法值回退到中性 1.0。
-    pub fn upsert(self: *GroupSnapshot, name: []const u8, entry_in: GroupEntry) Allocator.Error!void {
-        var entry = entry_in;
-        if (!std.math.isFinite(entry.multiplier) or entry.multiplier <= 0.0) {
-            std.log.scoped(.gateway_core).warn(
-                "GroupEntry.multiplier invalid (group={s}, multiplier={d}), falling back to 1.0",
-                .{ name, entry.multiplier },
-            );
-            entry.multiplier = 1.0;
-        }
+    /// 插入一条权益（接管 `entry` 与 `user_key` 的所有权）。
+    pub fn upsert(self: *GrantSnapshot, user_key: []const u8, entry: GrantEntry) Allocator.Error!void {
+        self.lock.lock();
+        defer self.lock.unlock();
 
-        const gop = try self.by_name.getOrPut(name);
-        if (gop.found_existing) {
-            self.allocator.free(name);
-            gop.value_ptr.deinit(self.allocator);
+        const gop = try self.by_user.getOrPut(user_key);
+        if (!gop.found_existing) {
+            gop.key_ptr.* = user_key;
+            gop.value_ptr.* = .empty;
         } else {
-            gop.key_ptr.* = name;
+            self.allocator.free(user_key);
+        }
+        try gop.value_ptr.append(self.allocator, entry);
+    }
+
+    /// 解析结果：命中 / 全部候选预算耗尽 / 无候选。
+    pub const Resolution = union(enum) {
+        found: Resolved,
+        exhausted,
+        none,
+    };
+
+    pub const Resolved = struct {
+        key: []const u8,
+        price: ?PriceRow = null,
+        multiplier: f64 = 1.0,
+    };
+
+    /// 一对一判定：只取 Access 命中的最高优先级权益，由它单独决定本次请求。
+    ///
+    /// - `.found`     该权益预算足够 → 用它的价目与倍率
+    /// - `.exhausted` 该权益预算耗尽 → 402，**不降级**到下一优先级
+    /// - `.none`      没有任何权益命中这个模型 → 回落分组路径
+    ///
+    /// 不做的：跨权益的组合降级。那类"多权限谁来生效"的决策属于管理面投影
+    /// 与业务层，不在请求热路径里做优先级+预算的多轮扫描。
+    pub fn resolve(self: *GrantSnapshot, user_key: []const u8, model: []const u8) Resolution {
+        self.lock.lock();
+        defer self.lock.unlock();
+
+        const list = self.by_user.getPtr(user_key) orelse return .none;
+
+        var best: ?*const GrantEntry = null;
+        for (list.items) |*grant| {
+            if (!accessAllows(grant.access, model)) continue;
+            if (best) |current| {
+                if (grant.priority > current.priority or
+                    (grant.priority == current.priority and std.mem.order(u8, grant.granted_at, current.granted_at) == .gt))
+                {
+                    best = grant;
+                }
+            } else {
+                best = grant;
+            }
         }
 
-        gop.value_ptr.* = entry;
-    }
+        const grant = best orelse return .none;
+        if (!budgetsPermit(grant.budgets, model)) return .exhausted;
 
-    /// 组的模型白名单；组缺失（未配置）→ null。
-    pub fn allowedModels(self: *const GroupSnapshot, group: []const u8) ?[]const []const u8 {
-        const entry = self.by_name.getPtr(group) orelse return null;
-        return entry.allowed_models;
-    }
-
-    /// 组倍率；组缺失 → 1.0（中性回退）。
-    pub fn multiplier(self: *const GroupSnapshot, group: []const u8) f64 {
-        const entry = self.by_name.getPtr(group) orelse return 1.0;
-        return entry.multiplier;
-    }
-
-    /// 组是否被管理台显式禁用（存在于快照且 `enabled = false`）。
-    /// 未知组返回 false —— “未配置” 不阻断，fail-open 语义不变。
-    pub fn isDisabled(self: *const GroupSnapshot, group: []const u8) bool {
-        const entry = self.by_name.getPtr(group) orelse return false;
-        return !entry.enabled;
-    }
-
-    pub fn count(self: *const GroupSnapshot) usize {
-        return self.by_name.count();
+        return .{ .found = .{
+            .key = grant.key,
+            .price = matchPrice(grant.prices, model),
+            .multiplier = matchMultiplier(grant.prices, model),
+        } };
     }
 };
 
-// ============================================================================
-// 共享快照句柄（读写锁，不是引用计数）
-// ============================================================================
+/// Access 白名单：空 = 不限制；pattern 支持尾部 `*` 通配。
+pub fn accessAllows(access: []const []const u8, model: []const u8) bool {
+    if (access.len == 0) return true;
+    for (access) |pattern| {
+        // 资源串可以带 `model:` 命名空间前缀，匹配时剥掉。
+        const prefix = "model:";
+        const bare = if (std.mem.startsWith(u8, pattern, prefix)) pattern[prefix.len..] else pattern;
+        if (matchModelPublic(bare, model)) return true;
+    }
+    return false;
+}
 
-/// 一个可整体替换的共享快照单元。
-///
-/// 读者持有共享锁读取当前值；发布者持有独占锁替换并释放旧值。
-/// 因此没有 generation、退役链或读者计数：旧值被释放时一定没有读者。
-///
-/// 契约：
-/// - `acquire` 与 `Lease.release` 成对；同一快照的 `publish` 不能在租约内调用。
-/// - `reserve` 只分配，`publish` 才发布；这样多个快照可以先把可能失败的分配做完。
-/// - `deinit` 要求没有未释放的租约。
+/// 精确或尾部 `*` 前缀匹配。
+pub fn matchModelPublic(pattern: []const u8, name: []const u8) bool {
+    if (std.mem.eql(u8, pattern, name)) return true;
+    if (pattern.len > 0 and pattern[pattern.len - 1] == '*') {
+        return std.mem.startsWith(u8, name, pattern[0 .. pattern.len - 1]);
+    }
+    return false;
+}
+
+/// 预算判定：命中的每条预算都必须仍有余额（AND 语义）。
+pub fn budgetsPermit(budgets: []const GrantBudget, model: []const u8) bool {
+    for (budgets) |budget| {
+        if (!budgetTargetMatches(budget.target, model)) continue;
+        if (budget.used_value >= budget.limit_value) return false;
+    }
+    return true;
+}
+
+fn budgetTargetMatches(target: []const u8, model: []const u8) bool {
+    if (target.len == 0) return true;
+    const prefix = "model:";
+    if (std.mem.startsWith(u8, target, prefix)) return matchModelPublic(target[prefix.len..], model);
+    if (std.mem.eql(u8, target, "*")) return true;
+    return std.mem.eql(u8, target, model);
+}
+
+fn matchPrice(prices: []const GrantPrice, model: []const u8) ?PriceRow {
+    for (prices) |price| {
+        if (matchModelPublic(price.model_pattern, model)) return price.price;
+    }
+    return null;
+}
+
+fn matchMultiplier(prices: []const GrantPrice, model: []const u8) f64 {
+    for (prices) |price| {
+        if (matchModelPublic(price.model_pattern, model)) return price.multiplier;
+    }
+    return 1.0;
+}
+
 pub fn SharedSnapshot(comptime T: type) type {
     return struct {
         const Self = @This();
@@ -719,11 +795,13 @@ pub fn SharedSnapshot(comptime T: type) type {
         }
     };
 }
+/// 一条预算快照（发放时从商品限额复制）。
+pub const GrantSnapshotHandle = *SharedSnapshot(GrantSnapshot);
+
 pub const TokenSnapshotHandle = *SharedSnapshot(TokenSnapshot);
 pub const UserSnapshotHandle = *SharedSnapshot(UserSnapshot);
 pub const PricingSnapshotHandle = *SharedSnapshot(PricingSnapshot);
 pub const QuotaSnapshotHandle = *SharedSnapshot(QuotaSnapshot);
-pub const GroupSnapshotHandle = *SharedSnapshot(GroupSnapshot);
 
 test "定价快照回退到 default 组" {
     const allocator = std.testing.allocator;
@@ -804,17 +882,6 @@ test "配额快照饱和累加，缺失 token 返回 0" {
     defer QuotaSnapshot.freeEntries(allocator, all);
     try std.testing.expectEqual(@as(usize, 1), all.len);
     try std.testing.expectEqualStrings("t-1", all[0].token_key);
-}
-
-test "分组快照校验倍率并记录禁用分组" {
-    const allocator = std.testing.allocator;
-    var snapshot = GroupSnapshot.init(allocator);
-    defer snapshot.deinit();
-    try snapshot.upsert(try allocator.dupe(u8, "vip"), .{ .multiplier = -1.0, .enabled = false, .allowed_models = &.{} });
-    try std.testing.expectEqual(@as(f64, 1.0), snapshot.multiplier("vip"));
-    try std.testing.expect(snapshot.isDisabled("vip"));
-    try std.testing.expect(!snapshot.isDisabled("default"));
-    try std.testing.expectEqual(null, snapshot.allowedModels("default"));
 }
 
 /// 记录自身销毁次数的测试值：`deinit` 同时释放堆负载，testing allocator

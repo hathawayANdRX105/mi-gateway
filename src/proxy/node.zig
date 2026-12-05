@@ -1,17 +1,15 @@
 //! `node` —— [`ProxyNode`] 的 egress 投影
 //!
-//! 节点类型与其 URL 解析住在 `gateway_core::proxy::node`：管理面解析并校验已存
+//! 节点类型与其 URL 解析住在 src/core/proxy/node.zig：管理面解析并校验已存
 //! 链接，而且必须能在不链接出站引擎的前提下做到。留在这里的是需要引擎的部分——
-//! 把节点变成可拨号的 [`ProxySpec`]（Rust 侧是 `reqwest::Proxy`，经
-//! `ClientBuilder::proxy()` 注入 `reqwest::Client`）。
+//! 把节点变成可拨号的 [`ProxySpec`]。
 //!
-//! 协议握手（vless/vmess/ss/trojan/hysteria2/anytls/snell）也不在这里：
-//! [`super::adapter`] 把节点映射成带传输链的适配器，握手发生在它的 `dial` 里。
+//! 协议握手（vless/vmess/ss/trojan/hysteria2/anytls/snell）不在本模块：
+//! 本层只负责把节点变成可拨号的出站隧道。
 //!
-//! Rust 的 `reqwest::Client` 在 Zig 里没有对应物，因此 [`HttpClient`] 同时承担
-//! 「客户端配置」和「直连 / HTTP CONNECT / SOCKS5 拨号」两件事——这正是
-//! reqwest 在该 crate 中实际做的事。重定向策略 `none`、连接超时 5s、
-//! `pool_max_idle_per_host=8` 作为配置常量保留。
+//! [`HttpClient`] 同时承担「客户端配置」和「直连 / HTTP CONNECT / SOCKS5
+//! 拨号」两件事。重定向策略 `none`、连接超时 5s、`pool_max_idle_per_host=8`
+//! 作为配置常量保留。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -43,7 +41,7 @@ pub fn proxySpecErrorMessage(err: ProxySpecError) []const u8 {
 
 /// 一条出站代理规则。
 ///
-/// 借用 `node` 的字符串（Rust 侧 `reqwest::Proxy` 内部拥有副本）；节点在客户端
+/// 不持有 `node` 的字符串，只按引用使用；节点在客户端
 /// 生命周期内不变，因此不需要复制。
 pub const ProxySpec = struct {
     scheme: ProxyScheme,
@@ -52,15 +50,14 @@ pub const ProxySpec = struct {
     auth: ?BasicAuth,
 };
 
-/// 转换成 [`ProxySpec`]（Rust `to_reqwest_proxy`）。
+/// 转换成 [`ProxySpec`]。
 ///
 /// - 直连 -> `null`
 /// - Http/Socks5 -> 带 scheme/host/port 的规则 + `auth`（若有）
 /// - Vless/Vmess/Shadowsocks/Trojan/Hysteria2/AnyTls/Snell ->
 ///   `error.ProxySchemeRequiresAdapter`（这些需要协议适配器）
 ///
-/// auth 单独传递而不是塞进 URL，避免特殊字符转义问题（与 Rust 的
-/// `.basic_auth()` 选择一致）。
+/// auth 单独传递而不是塞进 URL，避免特殊字符转义问题。
 pub fn toProxySpec(node: *const ProxyNode) ProxySpecError!?ProxySpec {
     return switch (node.scheme) {
         .direct => null,
@@ -77,12 +74,12 @@ pub fn toProxySpec(node: *const ProxyNode) ProxySpecError!?ProxySpec {
     };
 }
 
-/// 连接超时上限（Rust `build_client`：`connect_timeout(5s)`）。
+/// 连接超时上限（5 秒）。
 pub const connect_timeout_ns: u64 = 5 * std.time.ns_per_s;
-/// 每 host 空闲连接上限（Rust `pool_max_idle_per_host(8)`）。
+/// 每 host 空闲连接上限（8）。
 pub const pool_max_idle_per_host: u32 = 8;
 
-/// 出站 HTTP 客户端（Rust `reqwest::Client` 的投影）。
+/// 出站 HTTP 客户端。
 ///
 /// 配置：重定向禁用、连接超时 5s、可选代理规则。引用计数，供
 /// `gateway_cache.TtlCache` 按 `(node id, config fingerprint)` 缓存。
@@ -112,8 +109,7 @@ pub const HttpClient = struct {
 
     /// 拨号到 `host:port`：直连、HTTP CONNECT 或 SOCKS5（取决于 `proxy`）。
     ///
-    /// 返回已建立的隧道 TCP 流；协议层（TLS/HTTP）由调用方负责，与 reqwest 的
-    /// 代理注入语义一致。
+    /// 返回已建立的隧道 TCP 流；协议层（TLS/HTTP）由调用方负责。
     pub fn dial(self: *const HttpClient, io: std.Io, host: []const u8, port: u16) !std.Io.net.Stream {
         const spec = self.proxy orelse
             return connectWithTimeout(io, host, port, self.connect_timeout_ns);
@@ -159,8 +155,7 @@ const ConnectTask = struct {
 /// 带超时的 TCP 连接（`host` 可为域名、IPv4 或 IPv6 字面量）。
 ///
 /// `std.Io` 的 `ConnectOptions.timeout` 在 Threaded 实现里是 TODO（会 panic），
-/// 因此用 `Select` 让「拨号」与「计时器」赛跑，先到者决定结果——与 Rust 侧
-/// `tokio::time::timeout(dial_tcp)` 的语义一致。
+/// 因此用 `Select` 让「拨号」与「计时器」赛跑，先到者决定结果。
 pub fn connectWithTimeout(io: std.Io, host: []const u8, port: u16, timeout_ns: u64) !std.Io.net.Stream {
     var buffer: [2]ConnectRace = undefined;
     var select = std.Io.Select(ConnectRace).init(io, &buffer);
@@ -208,7 +203,7 @@ pub fn formatAuthority(buffer: []u8, host: []const u8, port: u16) ![]const u8 {
     return std.fmt.bufPrint(buffer, "{s}:{d}", .{ host, port });
 }
 
-/// HTTP CONNECT 隧道（Rust 由 reqwest 完成；这里手写同样的请求）。
+/// HTTP CONNECT 隧道（本模块手写请求）。
 fn httpConnect(stream: std.Io.net.Stream, io: std.Io, host: []const u8, port: u16, auth: ?BasicAuth) !void {
     var authority_buffer: [320]u8 = undefined;
     const authority = try formatAuthority(&authority_buffer, host, port);

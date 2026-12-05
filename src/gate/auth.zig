@@ -37,7 +37,7 @@ pub const AuthGate = struct {
         if (gate_ctx.raw_key) |previous| allocator.free(previous);
         gate_ctx.raw_key = owned_raw;
 
-        // 租约覆盖条目读取与后续字符串复制：条目借用快照存储，release 之后可能被回收。
+        // 租约覆盖条目读取与后续字符串复制：条目引用快照存储，release 之后可能被回收。
         const tokens_lease = self.tokens.acquire();
         defer tokens_lease.release();
         const entry = tokens_lease.value.lookup(&hash) orelse return .invalid_api_key;
@@ -59,7 +59,7 @@ pub const AuthGate = struct {
     }
 };
 
-/// 由快照条目构造闸门 token 视图（复制所有字符串；Rust `TokenInfo { … }` 的对应物）。
+/// 由快照条目构造闸门 token 视图（复制所有字符串）。
 fn tokenInfoFromEntry(
     allocator: Allocator,
     entry: snapshot.TokenEntry,
@@ -88,7 +88,7 @@ fn tokenInfoFromEntry(
 
 /// 从三个标准头抽取 key：`Authorization: Bearer`、`x-api-key`、`x-goog-api-key`。
 ///
-/// 返回借用切片；无可用头 → null（调用方映射为 `invalid_api_key`）。
+/// 返回不持有所有权的切片；无可用头 → null（调用方映射为 `invalid_api_key`）。
 pub fn extractKey(meta: *const gateway_pipeline.RequestMeta) ?[]const u8 {
     if (headerValue(meta, "authorization")) |value| {
         if (std.mem.startsWith(u8, value, "Bearer ")) return value["Bearer ".len..];

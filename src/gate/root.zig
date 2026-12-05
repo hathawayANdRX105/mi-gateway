@@ -1,7 +1,7 @@
 //! # gateway_gate —— 过滤层（auth / state / quota / ratelimit / model / graylist /
 //! concurrency）
 //!
-//! 请求主路径的**过滤层**，按 Tower / Axum 中间件的洋葱模型设计。闸门失败 →
+//! 请求主路径的**过滤层**，按洋葱式中间件模型设计。闸门失败 →
 //! `ShortCircuit`，派发永不进入（只有 `Rejection.auth_skipped` 这个装配错误映射
 //! 500）。
 //!
@@ -11,7 +11,7 @@
 //! |------|------|--------|
 //! | [`auth`]        | ① key 哈希查询 + auth_version | INVALID_API_KEY / TOKEN_EXPIRED |
 //! | [`state`]       | ② enabled / 过期 / IP 白名单 / 用户禁用 | USER_DISABLED / IP_NOT_ALLOWED |
-//! | [`model`]       | ③ token.allowed_models 白名单（外加组级模型闸门） | MODEL_FORBIDDEN |
+//! | [`model`]       | ③ token.allowed_models 白名单 | MODEL_FORBIDDEN |
 //! | [`quota`]       | ④ 余额与估算成本 | INSUFFICIENT_QUOTA |
 //! | [`ratelimit`]   | ⑤ 每密钥 / 每分组 RPM | RATE_LIMITED |
 //! | [`graylist`]    | ⑥ 连续失败封禁 | GRAYLISTED |
@@ -19,28 +19,28 @@
 //! | [`snapshot`]    | （数据源）身份 / 额度 / IP 策略 | CATALOG_NOT_READY |
 //!
 //! ```text
-//! 请求 → auth → state → model → group_model → quota → ratelimit → graylist
+//! 请求 → auth → state → model → quota → ratelimit → graylist
 //!                                              ↓ （派发后）
 //!                                       并发
 //!          ↑ 所有查询都命中本地内存快照，零跨网络调用
 //! ```
 //!
-//! ## Rust → Zig 的 API 对应
+//! ## API 约定
 //!
-//! - `async fn check(&self, &mut GateCtx) -> Result<(), Rejection>` →
-//!   `fn check(self, *GateCtx) anyerror!?Rejection`（`null` = 放行）。
-//! - 构造函数 `new` → `init`；`Arc<ArcSwap<T>>` → `*SharedSnapshot(T)`（见 [`snapshot`]）。
-//! - 记录视图 trait（`UserView` / `TokenView`）→ 同名命名空间的自由函数。
-//! - `rewrite_body` → [`rewriteBody`]。
+//! - `check(self, *GateCtx) anyerror!?Rejection`（`null` = 放行）。
+//! - 构造函数 `init`；共享快照句柄是 `*SharedSnapshot(T)`（见 [`snapshot`]）。
+//! - 记录视图 `UserView` / `TokenView` 是同名命名空间下的自由函数。
+//! - 请求体重写入口是 [`rewriteBody`]。
 
 const std = @import("std");
 
 pub const auth = @import("auth.zig");
 pub const chain = @import("chain.zig");
 pub const concurrency = @import("concurrency.zig");
-/// Rust 的 `error` 模块；`error` 是 Zig 关键字，故用引号标识符保留原名。
+/// `error` 模块；`error` 是 Zig 关键字，故用引号标识符保留原名。
 pub const errors = @import("error.zig");
 pub const graylist = @import("graylist.zig");
+pub const grant = @import("grant.zig");
 pub const model = @import("model.zig");
 pub const quota = @import("quota.zig");
 pub const ratelimit = @import("ratelimit.zig");
@@ -71,7 +71,7 @@ pub const GrayListGate = graylist.GrayListGate;
 pub const GrayListState = graylist.GrayListState;
 pub const streak_window = graylist.streak_window;
 
-pub const GroupModelGate = model.GroupModelGate;
+pub const GrantGate = grant.GrantGate;
 pub const ModelGate = model.ModelGate;
 pub const ModelParseGate = model.ModelParseGate;
 
@@ -91,7 +91,7 @@ pub const IpPolicy = snapshot.IpPolicy;
 pub const PriceRow = snapshot.PriceRow;
 pub const PricingSnapshot = snapshot.PricingSnapshot;
 pub const QuotaSnapshot = snapshot.QuotaSnapshot;
-pub const GroupSnapshotHandle = snapshot.GroupSnapshotHandle;
+pub const GrantSnapshotHandle = snapshot.GrantSnapshotHandle;
 pub const IpPolicyHandle = snapshot.IpPolicyHandle;
 pub const PricingSnapshotHandle = snapshot.PricingSnapshotHandle;
 pub const QuotaSnapshotHandle = snapshot.QuotaSnapshotHandle;

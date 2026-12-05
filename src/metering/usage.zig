@@ -5,14 +5,13 @@
 //! `protocol-bridge` 拥有方言转换（IR ↔ 厂商负载）；计量只从上游回复里读 usage 键，
 //! 从不改写它们。
 //!
-//! 与 `gateway_protocol_bridge::gemini::gemini_finish_reason` 的名字重叠是刻意的：
+//! 与 `src/protocol-bridge/gemini.zig` 里 finishReason 映射函数的名字重叠是刻意的：
 //! bridge 的函数把原始 reason 映射为 `StopReason`，这里的函数从线上提取原始字符串。
 //! 不要不小心把两者合并。
 //!
-//! ## Zig 侧的 serde_json 适配
+//! ## 线上 JSON 的解析约定
 //!
-//! Rust 用 `serde_json::from_slice` / `Value::as_u64` 做宽松解析。Zig 侧没有 serde，
-//! 由 [`parseJson`] 提供等价语义（见其文档），[`asU64`] 对齐 `Value::as_u64`。
+//! 宽松解析由 [`parseJson`] 提供（见其文档），[`asU64`] 按同样的宽松度读整数。
 //! 两者都放在这里，因为本文件就是“线上 JSON 的唯一读法”。
 
 const std = @import("std");
@@ -31,15 +30,15 @@ pub const ParsedJson = struct {
     }
 };
 
-/// `serde_json::from_slice::<Value>` 的 Zig 适配物：单次树遍历、一次 arena 分配。
+/// 宽松解析单个 JSON 文档：单次树遍历、一次 arena 分配。
 ///
-/// 对齐 serde_json 的可观察行为：
+/// 可观察行为：
 ///
-/// - 输入必须是**恰好一个** JSON 文档（尾随非空白 → 失败，与 `from_slice` 一致）；
-/// - 整段必须是合法 UTF-8（RFC 8259 / serde 都要求）；
-/// - 重复键取**最后一个**值（`serde_json::Value` 的 Map 语义）；
+/// - 输入必须是**恰好一个** JSON 文档（尾随非空白 → 失败）；
+/// - 整段必须是合法 UTF-8（RFC 8259 要求）；
+/// - 重复键取**最后一个**值（`std.json.Value` 的 Map 语义）；
 /// - 数字解析为 `integer`/`float`（`parse_numbers = true`）；超出 i64 的正整数保留
-///   原文（[`asU64`] 仍能读出 u64 范围内的值，与 serde 的 u64 分支一致）。
+///   原文（[`asU64`] 仍能读出 u64 范围内的值）。
 ///
 /// 语法 / 编码 / 尾随数据 → `null`；OOM → `error.OutOfMemory`。调用方绝不能看到
 /// 解析器的断言失败：上游可能发任何字节，宽松失败是本模块的契约。
@@ -141,8 +140,8 @@ pub fn countsFromUsage(usage: std.json.Value) TokenCounts {
         hasField(usage, "promptTokenCount") or
         (hasField(usage, "input_tokens") and !claude_cache_keys);
 
-    // 缓存读取：链式“第一个存在的键”，与 serde 的 or_else 形状一致 —— 某个键存在但
-    // 不是数字时结果为 0，不会继续落到下一个键（这是 Rust 原实现的细微语义）。
+    // 缓存读取：链式“第一个存在的键” —— 某个键存在但不是数字时结果为 0，
+    // 不会继续落到下一个键。
     const cached_value: ?std.json.Value = cached: {
         if (objectField(usage, "prompt_tokens_details")) |details| {
             if (objectField(details, "cached_tokens")) |value| break :cached value;
@@ -210,7 +209,7 @@ pub fn topStopReason(value: std.json.Value) ?[]const u8 {
 /// [`extractUsage`] 一致：非 JSON、缺字段、非字符串、空串 → null，让调用方存 NULL
 /// 而不是伪造值。
 ///
-/// 返回的字符串归调用方所有（Rust `Option<String>` 的对应物）。
+/// 返回的字符串归调用方所有；无匹配时为 null。
 pub fn extractFinishReason(allocator: Allocator, body: []const u8) Allocator.Error!?[]u8 {
     var parsed = (try parseJson(allocator, body)) orelse return null;
     defer parsed.deinit();
@@ -240,7 +239,7 @@ pub fn extractUsage(allocator: Allocator, body: []const u8) Allocator.Error!?Tok
 }
 
 // ============================================================================
-// JSON 读取辅助 —— serde_json::Value 访问器的对应物
+// JSON 读取辅助 —— `std.json.Value` 访问器
 // ============================================================================
 
 /// `value.get(key)`：对象取字段，其他类型 → null。
@@ -259,7 +258,7 @@ fn arrayIndex(value: std.json.Value, index: usize) ?std.json.Value {
     };
 }
 
-/// `value.get(key).is_some()`：键存在即真（哪怕值是 null）。
+/// 键存在即真（哪怕值是 null）。
 fn hasField(value: std.json.Value, key: []const u8) bool {
     return switch (value) {
         .object => |object| object.contains(key),
@@ -267,11 +266,11 @@ fn hasField(value: std.json.Value, key: []const u8) bool {
     };
 }
 
-/// `serde_json::Value::as_u64` 的对应物。
+/// 宽松读取 u64。
 ///
-/// serde_json 只把非负整数表示为 u64；浮点表示（含 `1e2`）与负数 → None。Zig 的
-/// `Value` 在 i64 溢出时保留 `number_string`，serde 则升级为 f64 —— 对 u64 范围内的
-/// 整数两者都给出 `Some`，超出范围都给出 `None`（parseInt 失败）。
+/// 只把非负整数读作 u64；浮点表示（含 `1e2`）与负数 → null。Zig 的 `Value` 在
+/// i64 溢出时保留 `number_string`，此时用 `parseInt` 读出 u64 范围内的值；
+/// parseInt 失败（超出 u64）→ null。
 fn asU64(value: std.json.Value) ?u64 {
     return switch (value) {
         .integer => |integer| if (integer >= 0) @intCast(integer) else null,
@@ -485,8 +484,8 @@ const test_metering_tests_usage_shapes = struct {
         try std_ct.testing.expectEqual(@as(u64, 4), counts.cached);
     }
 
-    // 边界：serde_json 把 `18446744073709551615` 解析成 u64，`as_u64` 给出 u64::MAX。
-    // Zig 侧该值落在 `number_string`，`usage.asU64` 必须同样读出（token 边界不缩水）。
+    // 边界：`18446744073709551615` 超出 i64，解析后落在 `number_string`；
+    // `usage.asU64` 必须同样读出 u64 上界（token 边界不缩水）。
     test "`usage` 接受完整 `u64` 范围的 `prompt_tokens`" {
         const counts = try scan(
             "data: {\"usage\":{\"prompt_tokens\":18446744073709551615,\"completion_tokens\":1}}\n\n",

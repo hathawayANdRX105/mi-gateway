@@ -1,10 +1,9 @@
 //! 独立 gateway 进程配置。
 //!
 //! 独立数据面从环境变量而非文件配置：管理面的整体配置规则是
-//! `env > database > default`，没有文件渠道（`docs/architecture.md` §5）；
-//! Rust 守护进程的 TOML 只是因为那种形态完全没有数据库才存在。
+//! `env > database > default`，没有文件渠道（`docs/architecture.md` §5）。
 //!
-//! 对于含义相同的键，其默认值与 Rust `DaemonConfig` 对齐，
+//! 对于含义相同的键，其默认值与原 `gatewayd` 守护进程对齐，
 //! 因此从 `gatewayd` 迁移过来的运维人员会看到相同数值。
 
 const std = @import("std");

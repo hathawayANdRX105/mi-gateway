@@ -464,8 +464,6 @@ const __colocated_test_namespace = @This();
 const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/dispatch.rs` 移植。
 
     const std_ct = @import("std");
 
@@ -2189,8 +2187,7 @@ const test_dispatch_tests_selector_weighted = struct {
         return 0;
     }
 
-    // 测试夹具自行构建健康表（Rust `share_of` 也这样做），因此
-    // 只测分数的用例与别处记录的冷却状态隔离。
+    // 测试夹具自行构建健康表，因此只测分数的用例与别处记录的冷却状态隔离。
     fn shareOf(selector: dispatch.Selector, units: []const gateway_core_ct.RouteUnitRecord, key: []const u8) !f64 {
         const allocator = std_ct.testing.allocator;
         const refs = try allocator.alloc(*const gateway_core_ct.RouteUnitRecord, units.len);
@@ -2347,8 +2344,8 @@ const test_dispatch_tests_selector_weighted = struct {
         try std_ct.testing.expect((try selector.pick(allocator, refs, port, &exclude, null, 1_000_000, prng.random())) == null);
     }
 
-    // 验收标准（编译期契约）：WeightedRandom 与 P2C 走同一个 `Selector` trait ——
-    // 抽象边界成立的直接证据；这里以 dyn 使用两者。
+    // 验收标准（编译期契约）：WeightedRandom 与 P2C 走同一个 `Selector` 接口 ——
+    // 抽象边界成立的直接证据；这里以接口值使用两者。
     test "两种选择器可共用 Selector 接口" {
         const units = [_]gateway_core_ct.RouteUnitRecord{unit("a", "m", 1)};
         var health = MemoryHealthTable.initWithClock(std_ct.testing.allocator, .initial, .{ .custom = .{ .context = null, .call = fixedZero } });

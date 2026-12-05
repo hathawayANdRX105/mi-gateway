@@ -9,12 +9,11 @@
 //! `CalibrationLog` 记录该分解，使权重表能从真实流量重新拟合（issue #20），而不是
 //! 只知道聚合总量。
 //!
-//! ## Zig 侧替换（明示，不静默）
+//! ## 设计要点
 //!
-//! Rust 的 `serde_json::Value` 树遍历在 Zig 侧是 `std.json.Value`；JSON 解析统一走
-//! [`usage.parseJson`]（serde_json 的适配物）。`serde_json::to_string`（Claude
-//! `tool_use` 输入的紧凑序列化）由 `std.json.Stringify` 提供，因此本文件的提取器
-//! 需要分配器并把 OOM 作为错误返回（Rust 在此会 abort）。
+//! JSON 解析统一走 [`usage.parseJson`]，产出 `std.json.Value` 树再遍历提取。紧凑
+//! 序列化（Claude `tool_use` 输入）由 `std.json.Stringify` 提供，因此本文件的
+//! 提取器需要分配器并把 OOM 作为错误返回。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -139,7 +138,7 @@ pub const PromptEstimate = struct {
         };
     }
 
-    /// 逐字段 [`add`] 折叠一个序列；空和为默认值（Rust `Sum` 的对应物）。
+    /// 逐字段 [`add`] 折叠一个序列；空和为默认值。
     pub fn sum(estimates: []const PromptEstimate) PromptEstimate {
         var total = PromptEstimate{};
         for (estimates) |estimate| total = total.add(estimate);
@@ -479,7 +478,7 @@ fn toolPartTokens(allocator: Allocator, part: std.json.Value) Allocator.Error!Pr
     return .{};
 }
 
-/// `serde_json::to_string` 的对应物：紧凑（无空格）序列化一个 JSON 值。
+/// 紧凑（无空格）序列化一个 JSON 值。
 fn serializeCompact(allocator: Allocator, value: std.json.Value) Allocator.Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
@@ -504,7 +503,7 @@ fn dataUrlBase64(url: []const u8) ?[]const u8 {
 
 const Split = struct { media: []const u8, payload: []const u8 };
 
-/// `str::split_once` 的对应物。
+/// 在首个分隔符处切开，返回其前后两段。
 fn splitOnce(text: []const u8, delimiter: u8) ?Split {
     const index = std.mem.indexOfScalar(u8, text, delimiter) orelse return null;
     return .{ .media = text[0..index], .payload = text[index + 1 ..] };
@@ -602,8 +601,8 @@ fn decodeImageHeaderDimensions(b64: []const u8) ?Dimensions {
 
 /// 缩放图像使其最长边适配 2048，然后把每边向下取整到 32 的倍数（`OpenAI` 分块网格）。
 fn fitTo2048(width: u32, height: u32) Dimensions {
-    // 中间运算用 u64：构造的 PNG 头可以声明到 u32::MAX，u32 里的 `w * 2048` 会回绕
-    // （debug panic / release 少计费）。
+    // 中间运算用 u64：构造的 PNG 头可以声明到 maxInt(u32)，u32 里的 `w * 2048` 会回绕
+    // （Debug 下触发溢出检查、Release 下静默少计费）。
     const max: u64 = @max(width, height);
     if (max <= 2048) return .{ .width = width, .height = height };
 
@@ -672,30 +671,29 @@ fn ceilDiv(value: u32, divisor: u32) u32 {
     return if (value % divisor != 0) quotient + 1 else quotient;
 }
 
-/// CJK 表意文字（与 Rust `'\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}' |
-/// '\u{20000}'..='\u{2a6df}'` 一致）。
+/// CJK 表意文字（U+4E00..U+9FFF、U+3400..U+4DBF、U+20000..U+2A6DF）。
 fn isCjk(codepoint: u21) bool {
     return (codepoint >= 0x4e00 and codepoint <= 0x9fff) or
         (codepoint >= 0x3400 and codepoint <= 0x4dbf) or
         (codepoint >= 0x20000 and codepoint <= 0x2a6df);
 }
 
-/// Rust `char::is_ascii_alphabetic`。
+/// ASCII 字母字符（a–z、A–Z）。
 fn isAsciiAlphabetic(codepoint: u21) bool {
     if (codepoint > 0x7f) return false;
     const byte: u8 = @intCast(codepoint);
     return (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z');
 }
 
-/// Rust `char::is_ascii_digit`。
+/// ASCII 数字字符（0–9）。
 fn isAsciiDigit(codepoint: u21) bool {
     if (codepoint > 0x7f) return false;
     const byte: u8 = @intCast(codepoint);
     return byte >= '0' and byte <= '9';
 }
 
-/// Rust `char::is_ascii_whitespace`（空格、水平制表、换行、换页、回车 —— 注意
-/// **不含** 0x0B 垂直制表，Zig 的 `std.ascii.isWhitespace` 含它）。
+/// ASCII 空白（空格、水平制表、换行、换页、回车 —— 注意**不含** 0x0B 垂直制表，
+/// Zig 的 `std.ascii.isWhitespace` 含它）。
 fn isAsciiWhitespace(codepoint: u21) bool {
     return codepoint == ' ' or codepoint == '\t' or codepoint == '\n' or
         codepoint == 0x0c or codepoint == '\r';
@@ -706,7 +704,7 @@ fn isAsciiWhitespaceByte(c: u8) bool {
     return isAsciiWhitespace(c);
 }
 
-/// `str::strip_prefix` 的对应物（Zig 0.17 std 已无 `std.mem.stripPrefix`）。
+/// 切掉前缀，前缀不匹配 → null（Zig 0.17 std 已无 `std.mem.stripPrefix`）。
 fn stripPrefix(text: []const u8, prefix: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, text, prefix)) return null;
     return text[prefix.len..];
@@ -716,7 +714,7 @@ const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/estimate.zig 的就地测试 ----
 const test_metering_tests_estimate = struct {
-    // 估算测试 —— token 估算（`tests/estimate.rs` 的逐项平移）。
+    // 估算测试 —— token 估算（逐项平移自原测试套件）。
 
     const std_ct = @import("std");
 
@@ -724,7 +722,7 @@ const test_metering_tests_estimate = struct {
 
     const estimate = metering.estimate;
 
-    /// 下面测试用的 base64 编码器（与 Rust 测试同语义；Zig std_ct 的标准表一致）。
+    /// 下面测试用的 base64 编码器（标准 base64 表）。
     fn toBase64(gpa: std_ct.mem.Allocator, bytes: []const u8) ![]u8 {
         const encoder = std_ct.base64.standard.Encoder;
         const out = try gpa.alloc(u8, encoder.calcSize(bytes.len));
@@ -752,8 +750,7 @@ const test_metering_tests_estimate = struct {
     }
 
     test "hello world 的 token 估算" {
-        // 注意：Rust 原测试名为 `estimate_tokens_cjk_text`，但输入 "hello world" 是
-        // 11 个拉丁字符；测试断言的是拉丁区间（3）—— 名字沿用原测试，断言不改。
+        // 注意：输入 "hello world" 是 11 个拉丁字符，测试断言的是拉丁区间（3）。
         const text = "hello world"; // 11 个拉丁字符
         const tokens = estimate.estimateTokens(text);
         // 拉丁字符 ≈ 0.25 tok/char → 11 * 0.25 = 2.75 → 向上取整 = 3

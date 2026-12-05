@@ -31,6 +31,8 @@ pub const SseContext = struct {
     upstream_model: []const u8 = "",
     group: []const u8 = "",
     group_ratio: f64 = 1.0,
+    /// 命中的权益键；空表示未走 Grant。
+    grant_key: []const u8 = "",
     price_table: ?gateway_core.PriceTable = null,
 
     pub fn init(allocator: Allocator) SseContext {
@@ -99,6 +101,7 @@ pub fn finish(
             status_code,
             error_message,
             scan.finish_reason,
+            ctx.grant_key,
         );
     } else null;
 

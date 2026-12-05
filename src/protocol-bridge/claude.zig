@@ -6,8 +6,8 @@
 //!
 //! ## 线上的宽松解码契约
 //!
-//! Rust 侧每个字段都由 `Lenient` 包裹：类型不匹配一律降级为默认值，永不使整个
-//! 请求失败；未建模的顶层字段落进 `extra` 原样带回。`Present` 区分“键缺失”与
+//! 每个字段都按宽松规则解析：类型不匹配一律降级为默认值，永不使整个请求
+//! 失败；未建模的顶层字段落进 `extra` 原样带回。解析区分“键缺失”与
 //! “键存在且为显式 null”：`tool_use.input` 缺失→`{}`、显式 null→`null`；
 //! `thinking` 缺失时回退到 `text`，但显式 null 会挡住回退。未知块/事件保留原始
 //! JSON（`unknown` / `raw` 逃生舱），同协议往返字节保真。
@@ -257,10 +257,10 @@ fn stopReasonText(reason: ir.StopReason) []const u8 {
 }
 
 // ============================================================================
-// 请求解码（宽松 DTO 的 Zig 等价物）
+// 请求解码（宽松规则）
 // ============================================================================
 
-/// serde 的 flatten 字段集合：这些键被建模字段消费，不会落进 `extra`。
+/// 被建模字段消费的键集合：这些键不会落进 `extra`。
 /// `stop_sequences` / `top_k` 刻意不在其中：旧 KNOWN 列表从未排除它们，往返与
 /// 跨格式转换必须继续看到原始键。
 fn isKnownRequestKey(key: []const u8) bool {
@@ -276,7 +276,7 @@ fn toolChoiceFromValue(value: Value) ?ir.ToolChoice {
     if (eq(kind, "auto")) return .auto;
     if (eq(kind, "any")) return .required;
     if (eq(kind, "tool")) {
-        // 名字缺失/类型错时整项降级为 None（对应 serde map 的 None）。
+        // 名字缺失/类型错时整项降级为 null（不产生具体工具选择）。
         return if (codec_kit.textField(value, "name")) |name| .{ .specific = name } else null;
     }
     if (eq(kind, "none")) return .none;
@@ -335,7 +335,7 @@ fn messageFromValue(allocator: Allocator, raw: Value) Allocator.Error!ir.Message
 }
 
 /// `tool_result.content` 可以是字符串或块数组；文本统一抽取，数组项用换行连接。
-/// 其他标量/对象按 serde_json 的 `Value::to_string()` 语义序列化。
+/// 其他标量/对象序列化为其 JSON 文本表示。
 fn resultText(allocator: Allocator, content: ?Value) Allocator.Error![]const u8 {
     const value = content orelse return "";
     return switch (value) {
@@ -680,7 +680,7 @@ const ClaudeStreamEncoder = struct {
         if (self.started) return;
         self.started = true;
         if (self.id == null) {
-            // Rust 侧是 uuid v4 的 simple 形式：16 字节的 32 位小写十六进制。
+            // 格式为 uuid v4 的 simple 形式：16 字节的 32 位小写十六进制。
             const seed = id_sequence.fetchAdd(1, .monotonic) ^ @as(u64, @truncate(@intFromPtr(self)));
             var prng = std.Random.DefaultPrng.init(seed);
             var bytes: [16]u8 = undefined;
@@ -796,8 +796,8 @@ const ClaudeStreamEncoder = struct {
         try out.append(allocator, try sse.eventFrame(allocator, "content_block_delta", frame.value()));
     }
 
-    /// 关闭所有仍打开的块。Rust 用 BTreeMap 按 index 升序遍历，这里显式排序保证
-    /// `content_block_stop` 帧顺序一致。
+    /// 关闭所有仍打开的块。这里显式按 index 升序排序，保证 `content_block_stop`
+    /// 帧顺序一致。
     fn closeBlocks(self: *ClaudeStreamEncoder, allocator: Allocator, out: *Frames) Allocator.Error!void {
         var indices = std.ArrayListUnmanaged(u32).empty;
         defer indices.deinit(allocator);
@@ -928,7 +928,7 @@ const ClaudeStreamEncoder = struct {
         return out.list.toOwnedSlice(allocator);
     }
 
-    /// Rust 侧沿用 trait 默认空操作：Claude 的终止帧是 `message_stop`，由
+    /// 本方法是空操作：Claude 的终止帧是 `message_stop`，由
     /// `encode_event(MessageStop)` 处理；源协议（如 OpenAI `[DONE]`）的终止信号
     /// 恰恰要靠 `finish()` 补出 Claude 的 `message_stop`，所以这里不能提前 stopped。
     pub fn markDone(_: *ClaudeStreamEncoder) void {}

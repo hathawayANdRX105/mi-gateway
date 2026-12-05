@@ -25,7 +25,7 @@ const stage = gateway_pipeline.stage;
 
 /// 桥接模块看到的归一化错误视图。
 ///
-/// Rust 侧直接用 `gateway_core::error::NormalizedError`（`ErrorCode = &'static str`），
+/// 视图直接对标 `gateway_core.NormalizedError`（错误码为编译期字符串字面量），
 /// 本模块还会产出 `forbidden` / `no_route` / `all_candidates_unavailable` /
 /// `service_not_ready` / `payload_too_large` 等桥接本地码 —— 这些不在 core 的
 /// `ErrorCode` 枚举里。因此这里用字符串码承载线上值，并提供 [`fromCore`] 把 core 的
@@ -104,7 +104,7 @@ const StageFailure = union(enum) {
     quota,
     forbidden,
     no_route,
-    /// 存在冷却中的渠道（`some(..)`）：504 可等待 + Retry-After。没有可等渠道
+    /// 存在冷却中的渠道（非 null）：504 可等待 + Retry-After。没有可等渠道
     /// （`null`；全部禁用 / 限流 / 无此模型）：503，不承诺重试时间。
     unavailable: ?u64,
     rate_limited,
@@ -243,7 +243,7 @@ fn geminiStatusName(status: u16) []const u8 {
 /// `StageError` → 各协议错误形状的 HTTP 响应。
 pub fn mapStageErrorToResponse(allocator: Allocator, e: stage.StageError, target: gateway_pipeline.ProtocolKind) anyerror!ctx.Response {
     const failure: StageFailure = .fromStageError(e);
-    // message 来自 StageError 的 Display，因此 `model not configured for {group}/{model}`
+    // message 来自 StageError 的可读文本，因此 `model not configured for {group}/{model}`
     // 会原样带进错误体。
     const normalized = switch (failure) {
         .normalized => |normalized_failure| fromCore(normalized_failure),
@@ -282,7 +282,7 @@ pub fn mapStageErrorToResponse(allocator: Allocator, e: stage.StageError, target
     };
 }
 
-/// `StageError` 的 Rust `Display` 文本（错误体里的 message 字段）。
+/// `StageError` 的可读文本（错误体里的 message 字段）。
 fn stageErrorMessage(allocator: Allocator, e: stage.StageError) Allocator.Error![]const u8 {
     return switch (e) {
         .unauthenticated => |message| std.fmt.allocPrint(allocator, "unauthenticated: {s}", .{message}),
@@ -568,7 +568,7 @@ const test_protocol_bridge_tests_error_mapping = struct {
         try testing.expect(response.header("retry-after") == null);
     }
 
-    // 错误体里的 message 来自 StageError 的 Display 文本。
+    // 错误体里的 message 来自 StageError 的可读文本。
     test "StageError 消息由 Display 文本生成" {
         var arena = std_ct.heap.ArenaAllocator.init(testing.allocator);
         defer arena.deinit();

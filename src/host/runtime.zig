@@ -102,9 +102,6 @@ pub const Runtime = struct {
         const user_generation = try gateway.user_snapshot.reserve();
         errdefer gateway.user_snapshot.discard(user_generation);
 
-        const group_generation = try gateway.group_snapshot.reserve();
-        errdefer gateway.group_snapshot.discard(group_generation);
-
         const pricing_generation = if (gateway.pricing_snapshot) |handle| try handle.reserve() else null;
         errdefer if (gateway.pricing_snapshot) |handle| {
             if (pricing_generation) |generation| handle.discard(generation);
@@ -114,6 +111,9 @@ pub const Runtime = struct {
         errdefer if (gateway.quota_snapshot) |handle| {
             if (quota_generation) |generation| handle.discard(generation);
         };
+
+        const grant_generation = try gateway.grant_snapshot.reserve();
+        errdefer gateway.grant_snapshot.discard(grant_generation);
 
         // 派发器先发布：它会让新目录的每渠道并发 / token 预算先注册，失败时
         // 旧目录保持不变（所有权归调用方）。
@@ -129,10 +129,6 @@ pub const Runtime = struct {
         user_generation.* = fetched.users;
         fetched.users_owned = false;
         gateway.user_snapshot.publish(user_generation);
-
-        group_generation.* = fetched.groups;
-        fetched.groups_owned = false;
-        gateway.group_snapshot.publish(group_generation);
 
         if (gateway.pricing_snapshot) |handle| {
             const generation = pricing_generation.?;
@@ -153,6 +149,12 @@ pub const Runtime = struct {
                 ledger.reseed(lease.value);
             }
         }
+
+        // 权益代随目录一起发布：结算回传的预算消耗、新增/撤销权益在下一次
+        // 重载即生效，不需要重启数据面。
+        grant_generation.* = fetched.grants;
+        fetched.grants_owned = false;
+        gateway.grant_snapshot.publish(grant_generation);
     }
 };
 
@@ -165,12 +167,11 @@ pub fn check(io: std.Io, cfg: Config, out: *std.Io.Writer) !void {
     defer catalog.deinit(snapshot_allocator);
 
     try out.print(
-        "catalog: channels={d} units={d} users={d} groups={d} tokens={d} prices={d}\n",
+        "catalog: channels={d} units={d} users={d} tokens={d} prices={d}\n",
         .{
             catalog.dispatch.channelCount(),
             catalog.dispatch.unitCount(),
             catalog.users.count(),
-            catalog.groups.count(),
             catalog.tokens.count(),
             catalog.pricing.count(),
         },
@@ -263,10 +264,6 @@ pub fn assemble(
     catalog.users_owned = false;
     errdefer user_cell.deinit();
 
-    const group_cell = try assembly.SharedSnapshot(assembly.GroupSnapshot).init(snapshot_allocator, catalog.groups);
-    catalog.groups_owned = false;
-    errdefer group_cell.deinit();
-
     const pricing_cell = try assembly.SharedSnapshot(assembly.PricingSnapshot).init(snapshot_allocator, catalog.pricing);
     catalog.pricing_owned = false;
     errdefer pricing_cell.deinit();
@@ -275,13 +272,17 @@ pub fn assemble(
     catalog.quotas_owned = false;
     errdefer quota_cell.deinit();
 
+    const grant_cell = try assembly.SharedSnapshot(assembly.GrantSnapshot).init(snapshot_allocator, catalog.grants);
+    catalog.grants_owned = false;
+    errdefer grant_cell.deinit();
+
     const state = assembly.State{
         .dispatch = catalog.dispatch,
         .token_snapshot = token_cell,
         .user_snapshot = user_cell,
-        .group_snapshot = group_cell,
         .pricing_snapshot = pricing_cell,
         .quota_snapshot = quota_cell,
+        .grant_snapshot = grant_cell,
     };
     catalog.dispatch_owned = false;
 
@@ -303,7 +304,9 @@ pub fn assemble(
     const ledger_port = assembly.Ledger.from(assembly.MemoryLedger, ledger);
     const quota_gate = try snapshot_allocator.create(assembly.QuotaGate);
     quota_gate.* = assembly.QuotaGate.init(quota_cell, pricing_cell, ledger_port);
-    _ = quota_gate.withGroups(group_cell);
+
+    const grant_gate = try snapshot_allocator.create(assembly.GrantGate);
+    grant_gate.* = assembly.GrantGate.init(grant_cell);
 
     const gateway = try snapshot_allocator.create(assembly.Gateway);
     gateway.* = try assembly.GatewayBuilder.relay(snapshot_allocator, .{
@@ -314,6 +317,7 @@ pub fn assemble(
             .proxy_snapshot = .{},
             .state = state,
             .quota_gate = quota_gate,
+            .grant_gate = grant_gate,
             .settle = .{
                 .price_table = price_adapter.table(),
                 .sink = sink.sink(),

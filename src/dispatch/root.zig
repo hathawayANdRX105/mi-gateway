@@ -1,6 +1,6 @@
-//! `gateway_dispatch` —— 候选选择与实时表（Rust `gateway-dispatch` 的 Zig 移植）。
+//! `gateway_dispatch` —— 候选选择与实时表。
 //!
-//! 职责与 Rust 原 crate 一一对应：
+//! 职责划分：
 //!
 //! - [`dispatcher`]：从目录快照选出可转发的候选（`Dispatch` 端口），并维护
 //!   健康表 / 限流 / token 预算的注册；
@@ -12,16 +12,15 @@
 //! - [`ratelimit`] / [`token_budget`]：滑动窗口限流与 token 预算；
 //! - [`tdigest`] / [`latency_digest`]：分位数草图与窗口化延迟信号。
 //!
-//! ## 与 Rust 侧的差异（语言必需，语义不变）
+//! ## 实现约定（语义不变）
 //!
-//! - Rust 的 `chrono::Utc::now()` / 可注入闭包在 Zig 里是 [`Clock`]（真实 `std.Io`
-//!   时钟或 `(context, fn)` 注入时钟），因为 Zig 0.17 的墙钟需要 `Io` 句柄；
-//! - `Arc<dyn T>` 变成 [`Dispatch`] / [`Selector`] / [`HealthTable`] /
-//!   `retry.TimeControl` 的 vtable 结构（`context` + `vtable`），与仓库其它模块
-//!   一致；
-//! - `Result<T, E>` 的领域拒绝（`DispatchError`）是值联合而非 error set（Zig 的
-//!   error 不携带负载），分配/IO 失败仍在 error union 里；
-//! - `Drop` 变成显式 `deinit`（token 句柄、候选、表）。
+//! - 时钟是 [`Clock`]（真实 `std.Io` 时钟或 `(context, fn)` 注入时钟），
+//!   因为 Zig 0.17 的墙钟需要 `Io` 句柄；
+//! - [`Dispatch`] / [`Selector`] / [`HealthTable`] / `retry.TimeControl` 都是
+//!   vtable 结构（`context` + `vtable`），与仓库其它模块一致；
+//! - 领域拒绝（`DispatchError`）是值联合而非 error set（Zig 的 error 不携带
+//!   负载），分配/IO 失败仍在 error union 里；
+//! - 资源释放用显式 `deinit`（token 句柄、候选、表）。
 
 const std = @import("std");
 
@@ -91,12 +90,12 @@ pub const TokenBudgetState = token_budget.TokenBudgetState;
 pub const TokenHandle = token_budget.TokenHandle;
 
 // ============================================================================
-// 时钟 —— Rust `chrono::Utc` / 可注入 `Fn() -> u64` 的对应物
+// 时钟 —— 真实墙钟与可注入时钟的统一表示
 // ============================================================================
 
 /// 毫秒时钟：生产用 [`Clock.real`]（`std.Io` 墙钟），测试注入 [`Clock.custom`]。
 ///
-/// 本 crate 的所有装配点（`Dispatcher` / `MemoryHealthTable` / `SlidingWindow` /
+/// 本模块的所有装配点（`Dispatcher` / `MemoryHealthTable` / `SlidingWindow` /
 /// `TokenBudgetState` / `LatencyDigestTable`）共用这一种表示，避免同一表达式在
 /// 多处复制。`sticky::StickyTable` 有自己的一套约定（负值 → `u64::MAX`），但也
 /// 用同一个类型。
@@ -133,8 +132,7 @@ pub const Clock = union(enum) {
     }
 };
 
-/// 真实墙钟的 epoch 毫秒（`chrono::Utc::now().timestamp_millis()` 的对应物；
-/// 1970 前为负时钳到 0）。
+/// 真实墙钟的 epoch 毫秒（1970 前为负时钳到 0）。
 pub fn realNowMs(io: std.Io) u64 {
     const millis = std.Io.Clock.real.now(io).toMilliseconds();
     return if (millis < 0) 0 else @intCast(millis);

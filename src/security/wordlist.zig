@@ -1,8 +1,7 @@
 //! `wordlist` —— 过滤词配置（门面 `Config::security` 的值）
 //!
-//! Rust 派生 `Deserialize` + 容器级 `#[serde(default)]`。这棵树中没有
-//! serde：消费者从自己的配置源构建值，并在装配时交出。默认值只存在于
-//! 一个位置 —— 下方的 `default` 常量 —— 因此部分配置不会偏离默认值。
+//! 消费者从自己的配置源构建值，并在装配时交出。默认值只存在于
+//! 一个位置 —— 结构体字段默认值 —— 因此部分配置不会偏离默认值。
 
 const std = @import("std");
 
@@ -17,7 +16,7 @@ pub const FilterConfig = struct {
     /// 是否过滤响应（输出，包括流式响应）。
     filter_response: bool = true,
 
-    /// 与 Rust `Default` 实现完全一致：空词表、`***` 替换文本，两个开关均开启。
+    /// 默认值：空词表、`***` 替换文本，两个开关均开启。
     pub const initial: FilterConfig = .{};
 };
 

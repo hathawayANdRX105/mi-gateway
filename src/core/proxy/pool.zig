@@ -66,7 +66,7 @@ fn ProxyPoolHandleImpl(comptime T: type) type {
 /// 节点由哪种出站实现服务（探测端点的答案）。引擎保留更丰富的面 —— `acquire`、
 /// `probe_channel`、租约释放 —— 管理面绝不能碰：那是请求路径。
 ///
-/// 线程安全：实现必须满足 Rust 侧 `Send + Sync` 的契约。
+/// 线程安全：实现必须可跨线程并发调用。
 pub const ProxyPoolHandle = struct {
     context: *anyopaque,
     vtable: *const Vtable,
@@ -76,10 +76,10 @@ pub const ProxyPoolHandle = struct {
         /// 节点 id 跨 reload 保留它的冷却历史。
         install: *const fn (context: *anyopaque, snapshot: ProxySnapshot) void,
         /// 运行时报告行，已安装快照中每个节点一行（按 id 去重）。返回切片归调用方
-        /// 所有（Rust 侧返回 `Vec`）。
+        /// 所有（由调用方传入 allocator 并负责释放）。
         node_stats: *const fn (context: *anyopaque, allocator: Allocator) Allocator.Error![]NodeStats,
         /// `node` 由哪种出站实现服务，以适配器类型名返回；节点不需要适配器
-        /// （http / socks5 走 reqwest；direct 直连）**或**配置根本无法装配时为 null。
+        /// （http / socks5 由出站客户端拨号；direct 直连）**或**配置根本无法装配时为 null。
         ///
         /// 合并这两种情况是有意的：探测端点已经通过 scheme 区分它们，而它是唯一
         /// 调用方。返回的名字是静态文本，调用方不释放。

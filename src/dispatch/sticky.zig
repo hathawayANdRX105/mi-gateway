@@ -120,7 +120,7 @@ pub const StickyKey = struct {
 /// 读时边界跑这个。
 ///
 /// 引用计数：`gateway_cache.TtlCache` 对引用计数型值在 `get` 时 `retain`、驱逐时
-/// `release`，所以这里提供 `retain` / `release`（Rust `Arc` 的对应物）。
+/// `release`，所以这里提供 `retain` / `release`。
 pub const StickyEntry = struct {
     allocator: Allocator,
     refs: std.atomic.Value(u32) = .init(1),
@@ -229,7 +229,7 @@ pub const StickyTable = struct {
     /// 容量压力是存储的事：表满时驱逐最近最少使用的绑定以容纳新条目。容量 0 在任何
     /// 写入前拒绝。
     ///
-    /// 消费 `key`（Rust 侧按值传入的 `String` 所有权）。
+    /// 消费 `key` 的所有权（按值传入）。
     pub fn bind(self: *StickyTable, key: StickyKey, channel_key: []const u8) Allocator.Error!void {
         defer key.deinit(self.allocator);
         if (self.capacity == 0) return;
@@ -262,8 +262,8 @@ pub const StickyTable = struct {
     }
 };
 
-/// 原始请求体指纹：对前 4 KiB 使用零密钥 SipHash-1-3。
-/// Rust 的 `[u8]::hash` 会在原始字节前喂入长度前缀。
+/// 原始请求体指纹：对前 4 KiB 使用零密钥 SipHash-1-3，
+/// 并在原始字节前喂入长度前缀。
 fn fingerprint(allocator: Allocator, body: []const u8) Allocator.Error![]u8 {
     const window = body[0..@min(body.len, fingerprint_window)];
     const zero_key: [16]u8 = @splat(0);
