@@ -16,11 +16,11 @@ ci.yml[OV7T]: F:定义独立数据面的构建、单测、路由冒烟与 fmt �
 main.zig[EG6T]: F:数据面进程入口：加载配置、拉取控制面目录、装配 runtime、起周期重载并绑定 listener | R:code:src/host/root.zig,code:build.zig | A:main | S:初次目录读取失败会阻止启动，避免空目录网关静默服务；check 复用同一目录读取路径但不装配网络出口
 
 ===/<repository>/src/assembly/===
-builder.zig[CG5M]: F:链装配：先选择预设，再进行组合。 | R:- | A:- | S:Authoritative behavior is in src/assembly/builder.zig; keep call sites aligned with it.
-config.zig[CG5S]: F:装配配置：启动值、注入组件、运行时旋钮。 | R:- | A:- | S:Authoritative behavior is in src/assembly/config.zig; keep call sites aligned with it.
+builder.zig[CG5M]: F:链装配：先选择预设，再组合消费者门禁与阶段。 | R:code:src/assembly/preset.zig | A:GatewayBuilder,build | S:预设链接收 grant_gate；消费者门禁先追加、再按名称删除；账本只在存在时挂载
+config.zig[CG5S]: F:装配配置：启动值、注入组件与运行时旋钮。 | R:code:src/assembly/builder.zig | A:Components,Context,State | S:Components 可注入 quota_gate 与 grant_gate；State 携带 grant_snapshot，null 表示该形态不消费 Grant
 plane.zig[CG5T]: F:交给组合根的已装配数据面。 | R:- | A:- | S:Authoritative behavior is in src/assembly/plane.zig; keep call sites aligned with it.
-preset.zig[CG5S]: F:预设准入链 —— `Shape` 与每种形态挂载的门禁。 | R:- | A:buildGateChain | S:Authoritative behavior is in src/assembly/preset.zig; keep call sites aligned with it.
-root.zig[CG5S]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
+preset.zig[CG5S]: F:预设准入链 —— Shape 与每种形态挂载的门禁。 | R:code:src/gate/grant.zig | A:buildGateChain,Shape,gate_names | S:链序 auth→state→model→group→grant→quota→ratelimit→graylist；grant 未命中回落组路径，open 形态只有解析闸门
+root.zig[CG5S]: F:装配层公开词汇：构建器、预设 Shape 与快照/门禁类型重导出。 | R:code:src/assembly/builder.zig | A:GatewayBuilder,GrantSnapshot,GrantGate | S:Grant 词汇与 Group 并列导出；快照类型来自 gateway_core，门禁来自 gateway_gate
 
 ===/<repository>/src/cache/===
 response.zig[CG5L]: F:响应缓存：完全相同的非流式请求直接重放此前的上游答复。 | R:- | A:responseKey,responseKeyVersioned | S:Authoritative behavior is in src/cache/response.zig; keep call sites aligned with it.
@@ -32,7 +32,7 @@ dispatch.zig[CG5M]: F:派发词汇，管理面与派发引擎共享。 | R:- | A
 egress.zig[CG5T]: F:出站超时词汇，管理面与转发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/egress.zig; keep call sites aligned with it.
 error.zig[CG5M]: F:# error — 跨面共享的错误码表 | R:- | A:typeNameForStatus,classifyHttpStatus | S:Authoritative behavior is in src/core/error.zig; keep call sites aligned with it.
 failure_scope.zig[CG5S]: F:P1-B 渠道相关性分类：401/403（凭据）与 404（本渠道缺该模型）换渠道可能成功 | R:- | A:classifyChannelScope,isContextOverflow | S:Authoritative behavior is in src/core/failure_scope.zig; keep call sites aligned with it.
-gate.zig[CG5L]: F:Gate 快照词汇，管理面与准入闸门共享。 | R:- | A:estimateMaxOutputCost,SharedSnapshot | S:Authoritative behavior is in src/core/gate.zig; keep call sites aligned with it.
+gate.zig[CG9L]: F:共享核心词汇：快照类型、计价行、预扣账本与 SharedSnapshot 泛型。 | R:code:src/gate/quota.zig | A:GrantSnapshot,GrantGate,PriceRow | S:GrantSnapshot 按用户索引存活权益并解析候选（Access 命中→优先级→最近发放）；预算耗尽返回 exhausted 以拒绝而非静默降级
 health.zig[CG5M]: F:健康词汇，管理面与派发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/health.zig; keep call sites aligned with it.
 metering.zig[CG5M]: F:`metering` —— 管理面与计量引擎共享的结算词汇。 | R:- | A:- | S:Authoritative behavior is in src/core/metering.zig; keep call sites aligned with it.
 protocol.zig[CG5M]: F:入站协议词汇：客户端面协议种类，以及请求路径 → 识别出的 URL 形状。 | R:- | A:- | S:Authoritative behavior is in src/core/protocol.zig; keep call sites aligned with it.
@@ -48,7 +48,7 @@ sharelink.zig[CG5L]: F:`sharelink` —— 分享链接方言解析器 | R:- | A:
 channel.zig[CG5L]: F:渠道记录 —— 上游渠道、渠道级设置与凭据。 | R:- | A:- | S:Authoritative behavior is in src/core/records/channel.zig; keep call sites aligned with it.
 identity.zig[CG5M]: F:身份记录 —— 用户与 API token。 | R:- | A:- | S:Authoritative behavior is in src/core/records/identity.zig; keep call sites aligned with it.
 routing.zig[CG5M]: F:路由记录 —— 用户组与派发单元。 | R:- | A:- | S:Authoritative behavior is in src/core/records/routing.zig; keep call sites aligned with it.
-usage.zig[CG5M]: F:用量记录 —— 数据面交给消费方的计量事件。 | R:- | A:- | S:Authoritative behavior is in src/core/records/usage.zig; keep call sites aligned with it.
+usage.zig[CN5M]: F:计量事件 UsageEvent 的 JSON 编解码：数据面回传控制面的载荷。 | R:code:src/metering/settle.zig | A:UsageEvent.fromJson,toJson | S:新字段必须带兼容默认值；grant_key 为空表示未走 Grant，groupId 记录生效分组
 
 ===/<repository>/src/dispatch/===
 candidate.zig[CG5M]: F:候选解析：将一个路由单元与其渠道组合成转发层所需的完整目标， | R:- | A:resolveCandidate | S:Authoritative behavior is in src/dispatch/candidate.zig; keep call sites aligned with it.
@@ -73,34 +73,35 @@ adapter.zig[CG5M]: F:上游寻址、提供商认证、通道请求头策略以�
 egress.zig[CG5M]: F:出站超时词汇，管理面与转发引擎共享。 | R:- | A:- | S:Authoritative behavior is in src/core/egress.zig; keep call sites aligned with it.
 pipeline.zig[CG5L]: F:Single-attempt upstream forwarding: prepare, translate, execute, and shape the response. | R:- | A:mergeHeaders,forwardOnce | S:Authoritative behavior is in src/forward/pipeline.zig; keep call sites aligned with it.
 root.zig[CG5T]: F:`gateway-forward` —— 上游 I/O 编排、协议转发、重试、流式处理与结算。 | R:- | A:- | S:Authoritative behavior is in src/forward/root.zig; keep call sites aligned with it.
-stage.zig[CG5M]: F:DispatchStage：粘性查询、上下文容量估算、候选选择， | R:- | A:- | S:Authoritative behavior is in src/dispatch/stage.zig; keep call sites aligned with it.
+stage.zig[AN7L]: F:转发阶段：选路、上游提交与结算提交点。 | R:code:src/metering/settle.zig,code:src/forward/stream.zig | A:ForwardStage | S:非流式成功点构造 UsageEvent 并把 request.grant_key 传给结算；账本按事件成本 settle
 stage_attempt.zig[CG5S]: F:一次请求的重试尝试状态：渠道许可、token 预占、上游响应与失败分类。 | R:- | A:- | S:Authoritative behavior is in src/forward/stage_attempt.zig; keep call sites aligned with it.
 stage_stream.zig[CG5S]: F:胜出上游响应流的生命周期：SSE 扫描、token 实测、许可释放与连接关闭。 | R:- | A:- | S:Authoritative behavior is in src/forward/stage_stream.zig; keep call sites aligned with it.
 status.zig[CG5M]: F:上游状态分类，以及 RFC 9110 的 Retry-After 解析。 | R:- | A:classifyUpstreamFailure,parseRetryAfterMs | S:Authoritative behavior is in src/forward/status.zig; keep call sites aligned with it.
-stream.zig[CG5S]: F:双向 SSE 管道转发、token 计数、取消以及终止结算事件的构造。 | R:- | A:pipeChunk,finish,abortableStream,bodyWantsStream | S:Authoritative behavior is in src/forward/stream.zig; keep call sites aligned with it.
+stream.zig[AN6M]: F:流式结算：从扫描累加器产出 UsageEvent 并用 AbortGuard 处理取消。 | R:code:src/forward/stage_stream.zig | A:ForwardStream,SettleInput | S:SettleInput 携带 grant_key，空串表示未走 Grant；取消时只结算已完成部分
 stream_resilience.zig[CG5M]: F:SSE 流韧性：在首个下游字节之前透明缓冲，窗口到期后进行非破坏性的实时转发。 | R:- | A:hasCompletionEvidence,pipeResilient,drainWindowChunks | S:Authoritative behavior is in src/forward/stream_resilience.zig; keep call sites aligned with it.
 
 ===/<repository>/src/gate/===
 auth.zig[CG5M]: F:`auth` — 闸门 1：token 抽取 + 哈希查询 + `auth_version` 检查。 | R:- | A:extractKey,sha256 | S:Authoritative behavior is in src/gate/auth.zig; keep call sites aligned with it.
-chain.zig[CG5L]: F:`chain` — `GateChain`：把多个闸门串成一个 stage。 | R:- | A:- | S:Authoritative behavior is in src/gate/chain.zig; keep call sites aligned with it.
+chain.zig[AG8L]: F:闸门链：按序执行门禁、短路拒绝并把 token/模型/预扣提升进请求上下文。 | R:code:src/pipeline/ctx.zig | A:GateChain,GateCtx,Gated | S:拒绝时释放已取得的预扣；通过后提升 grant_key 与 hold；未命中 Grant 时 grant_key 为空
 concurrency.zig[CG5L]: F:`concurrency` — 闸门 7：派发后的并发槽（每通道一个信号量）。 | R:- | A:- | S:Authoritative behavior is in src/gate/concurrency.zig; keep call sites aligned with it.
 error.zig[CG5M]: F:# error — 跨面共享的错误码表 | R:- | A:typeNameForStatus,classifyHttpStatus | S:Authoritative behavior is in src/core/error.zig; keep call sites aligned with it.
 graylist.zig[CG5M]: F:`graylist` — 闸门 6：连续失败封禁（暴力破解防护）。 | R:- | A:- | S:Authoritative behavior is in src/gate/graylist.zig; keep call sites aligned with it.
 model.zig[CG5L]: F:`model` — 闸门 5：模型白名单（`token.allowed_models`）+ 请求体 | R:- | A:parseBodyModelInto,matchModel | S:Authoritative behavior is in src/gate/model.zig; keep call sites aligned with it.
-quota.zig[CG5L]: F:`quota` — 闸门 3：账户余额与估算成本（预扣语义）。 | R:- | A:- | S:Authoritative behavior is in src/gate/quota.zig; keep call sites aligned with it.
+quota.zig[AN7M]: F:配额闸门：余额与估算成本，准入时原子预扣。 | R:code:src/core/gate.zig,code:src/gate/snapshot.zig | A:QuotaGate,estimateMaxOutputCost | S:命中 Grant 时用商品价目行与其倍率估算；否则走分组价目与组倍率；remaining<cost 直接拒绝
 ratelimit.zig[CG5L]: F:纯内存滑动窗口限流 —— 按单元（`RouteUnit`）的请求速率保护。 | R:- | A:- | S:Authoritative behavior is in src/dispatch/ratelimit.zig; keep call sites aligned with it.
 rewrite.zig[CG5M]: F:P4 通道级请求体重写：inject 补默认值，drop 删字段。 | R:- | A:rewriteBody | S:Authoritative behavior is in src/gate/rewrite.zig; keep call sites aligned with it.
-root.zig[CG5S]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
-snapshot.zig[CG5L]: F:`snapshot` — 数据源：身份 / 额度 / IP 策略 / 计价存储的读取面。 | R:- | A:unixSeconds,monotonicNanos,realtimeNanos | S:Authoritative behavior is in src/gate/snapshot.zig; keep call sites aligned with it.
+root.zig[AG6S]: F:gate 模块根：闸门模块地图与公开类型重导出。 | R:code:src/gate/grant.zig | A:GrantGate,GroupModelGate,QuotaGate | S:闸门按 auth/state/model/group/grant/quota/ratelimit/graylist 排列；grant 是组模型闸门后的覆盖判定
+snapshot.zig[CG5S]: F:快照数据源重导出：身份、额度、分组、权益与 SharedSnapshot 泛型。 | R:code:src/core/gate.zig | A:GrantSnapshotHandle,GroupSnapshotHandle | S:句柄是 *SharedSnapshot(T)，读租约期间值不会被 publish 释放
 state.zig[CG5M]: F:`state` — 闸门 2：状态闸门（启用 / 过期 / IP 白名单 / 用户禁用 / `auth_version`）。 | R:- | A:- | S:Authoritative behavior is in src/gate/state.zig; keep call sites aligned with it.
+grant.zig[DB7S]: F:权益闸门：在组模型闸门之后解析 Grant 候选并覆盖准入与计价。 | R:code:src/core/gate.zig,code:src/gate/chain.zig,code:src/gate/snapshot.zig | A:GrantGate | S:命中即写 grant_key 与商品价目；预算全耗尽返回 402；无候选回落组路径（新旧双读）
 
 ===/<repository>/src/host/===
-control_client.zig[CG5L]: F:独立数据面的控制面客户端：目录拉取与用量回传。 | R:- | A:parseCatalog | S:Authoritative behavior is in src/host/control_client.zig; keep call sites aligned with it.
-control_wire.zig[CG5L]: F:控制面目录的线上形状：管理面写出，独立数据面读入。 | R:- | A:- | S:Authoritative behavior is in src/host/control_wire.zig; keep call sites aligned with it.
+control_client.zig[IN7L]: F:控制面客户端：拉取 CatalogWire、装配快照并异步回传用量。 | R:code:src/host/control_wire.zig,code:src/assembly/root.zig | A:Catalog.fromWire,Client,UsageSink | S:fromWire 把 grants 移入 GrantSnapshot 并裁空源切片，因此随后的 wire.deinit 安全；所有权标记防止双重释放
+control_wire.zig[CN8L]: F:控制目录的线上形状：CatalogWire 与 Group/Token/Quota/Price/Grant 各段（数据面读端）。 | R:code:src/host/control_client.zig | A:CatalogWire.fromJson,toJson | S:正本在此，管理面镜像必须逐字同步；GrantPriceWire 已是内部单位/M；grants 缺失按空数组兼容
 env.zig[FC5S]: F:读取 gateway 主机环境变量并生成进程配置 | R:code:src/host/runtime.zig | A:Config,load,Command | S:环境变量是主机配置的唯一来源；空值回落到字段默认值
 http.zig[MN5T]: F:把 gateway 请求与响应投影到 mi-http 的通用 HTTP 传输 | R:code:src/assembly/root.zig | A:GatewayHandler,handleGateway | S:响应体所有权在投影后交给传输层；流式转换只保留这一份实现
 root.zig[CG5T]: F:`gateway_assembly` —— 进程唯一需要依赖的模块。 | R:- | A:- | S:Authoritative behavior is in src/assembly/root.zig; keep call sites aligned with it.
-runtime.zig[EG6M]: F:进程生命周期：控制客户端、目录快照代际、结算队列与周期重载，并提供 assemble 与 check | R:code:src/host/env.zig,code:src/host/control_client.zig | A:Runtime,assemble,check | S:本仓无数据库；初次目录读取失败即中止启动，不静默服务空目录
+runtime.zig[AN7L]: F:进程运行时：拉取目录、发布快照、装配网关并持有生命周期。 | R:code:src/host/control_client.zig,code:src/assembly/builder.zig | A:Runtime,reloadOnce | S:目录快照搬进 SharedSnapshot 后清所有权标记；grant_cell 与 GrantGate 随装配创建，quota 闸门优先用 Grant 价
 
 ===/<repository>/src/metering/===
 calibration.zig[CG5L]: F:校准日志 —— 估算 vs 上游上报 prompt token 的样本。 | R:- | A:install,global | S:Authoritative behavior is in src/metering/calibration.zig; keep call sites aligned with it.
@@ -109,11 +110,11 @@ ledger.zig[CG5L]: F:内存账本 —— prehold / settle / release 的原子操�
 pricing.zig[CG5M]: F:计价 —— `TokenCounts` → 成本（内部单位）。 | R:- | A:priceOf | S:Authoritative behavior is in src/metering/pricing.zig; keep call sites aligned with it.
 root.zig[CG5T]: F:# metering —— 计量（在热路径之外） | R:- | A:- | S:Authoritative behavior is in src/metering/root.zig; keep call sites aligned with it.
 scanner.zig[CG5L]: F:流式 token 扫描器 —— 挂在 `gateway_forward::stream` 管道里。 | R:- | A:- | S:Authoritative behavior is in src/metering/scanner.zig; keep call sites aligned with it.
-settle.zig[CG5L]: F:结算 —— 扫描结果 + 计价 → `UsageEvent`（交给消费方的 settle sink）。 | R:- | A:settleEvent | S:Authoritative behavior is in src/metering/settle.zig; keep call sites aligned with it.
+settle.zig[AN6M]: F:结算事件构造：按计价表与组倍率算成本并填满 UsageEvent。 | R:code:src/metering/pricing.zig | A:settleEvent | S:group 与 grant_key 逐字写入事件；未知模型用免费价仍产出事件；成本单位是内部单位
 usage.zig[CG5L]: F:用量记录 —— 数据面交给消费方的计量事件。 | R:- | A:- | S:Authoritative behavior is in src/core/records/usage.zig; keep call sites aligned with it.
 
 ===/<repository>/src/pipeline/===
-ctx.zig[CG5L]: F:所有网关阶段共享的请求级公共类型。 | R:- | A:clientIp | S:Authoritative behavior is in src/pipeline/ctx.zig; keep call sites aligned with it.
+ctx.zig[CN7L]: F:管线请求上下文：请求元数据、选中路由、预扣与阶段错误。 | R:code:src/pipeline/stage.zig | A:RequestCtx | S:hold 由闸门链提升；grant_key 记录命中的权益供结算使用
 held_stream.zig[CG5T]: F:响应流持有的预扣守卫。正常 EOF 与客户端提前断开都走同一条 `deinit` | R:- | A:- | S:Authoritative behavior is in src/pipeline/held_stream.zig; keep call sites aligned with it.
 pipeline.zig[CG5L]: F:Single-attempt upstream forwarding: prepare, translate, execute, and shape the response. | R:- | A:mergeHeaders,forwardOnce | S:Authoritative behavior is in src/forward/pipeline.zig; keep call sites aligned with it.
 root.zig[CG5T]: F:`gateway-pipeline` —— gate、dispatch、forward 与 protocol-bridge 共享的编排核心。 | R:- | A:- | S:Authoritative behavior is in src/pipeline/root.zig; keep call sites aligned with it.
