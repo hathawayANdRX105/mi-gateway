@@ -7,8 +7,7 @@
 //!
 //! 每个 Chat 字段名只声明一次，就在本文件的解析/渲染函数里；编解码体是
 //! 「解码 → IR」与「IR → 线上形状 → 字节」。解析是宽松的（类型不匹配一律降级为
-//! 默认值 —— 与旧 `.and_then(Value::as_).unwrap_or_default()` 链同一契约），未建模
-//! 的顶层字段落进 `extra` 原样带回，因此手工维护的 “已知键” 列表不复存在。
+//! 默认值），未建模的顶层字段落进 `extra` 原样带回，因此手工维护的 “已知键” 列表不复存在。
 //!
 //! ## 流式 id 稳定性
 //!
@@ -32,7 +31,7 @@ fn eq(left: []const u8, right: []const u8) bool {
     return std.mem.eql(u8, left, right);
 }
 
-/// 当前墙钟秒数（Rust `chrono::Utc::now().timestamp()` 的对应物）。
+/// 当前墙钟秒数。
 ///
 /// Zig 0.17 把时钟原语移进 `std.Io`（需要 `Io` 参数）；编解码器接口不带 `Io`，
 /// 因此与 `gate/snapshot.zig` 一致，直接走 `std.os.linux.clock_gettime`。
@@ -123,7 +122,7 @@ pub const Codec = struct {
     pub fn decodeResponse(_: *Codec, allocator: Allocator, body: []const u8) anyerror!ir.LlmResponse {
         const root = try codec_kit.decodeBody(allocator, body);
         // 上游是敌意输入，不是受校验的发送方：非对象身体或任何缺失字段都解码为空 IR，
-        // 而不是失败（这是被替换掉的 `.unwrap_or_default()` 链的长期契约）。
+        // 而不是失败（这是长期的宽松解码契约）。
         return responseFromValue(allocator, root);
     }
 
@@ -209,9 +208,8 @@ fn stopReasonText(reason: ir.StopReason) []const u8 {
     };
 }
 
-/// 线上 `tool_choice`（任意形状）→ IR。由 flattened `extra` 喂入，因此字面 JSON
-/// `null` 会保留为 `raw(null)`（“存在但为 null” 是旧 `.get("tool_choice")` 链保留的
-/// 独立线上事实）。
+/// 线上 `tool_choice`（任意形状）→ IR。由 `extra` 平铺喂入，因此字面 JSON
+/// `null` 会保留为 `raw(null)`（“存在但为 null” 是必须保留的独立线上事实）。
 fn decodeToolChoice(value: Value) ir.ToolChoice {
     switch (value) {
         .string => |text| {
@@ -248,7 +246,7 @@ fn encodeToolChoice(allocator: Allocator, choice: ir.ToolChoice) Allocator.Error
     }
 }
 
-/// `u64` 线上索引 → IR `u32`（旧 `.try_into().unwrap_or(0)` 契约）。
+/// `u64` 线上索引 → IR `u32`（缺失或越界时回落到 0）。
 fn frameIndex(raw: ?u64) u32 {
     const number = raw orelse return 0;
     if (number > std.math.maxInt(u32)) return 0;
@@ -417,8 +415,8 @@ fn systemBlocks(allocator: Allocator, content: ?Value) Allocator.Error![]const i
 const WirePart = struct {
     kind: ?[]const u8,
     text: ?[]const u8,
-    /// `image_url.url` 的字符串内容；键缺失或不是对象时为 null（与 Rust 的
-    /// `Option<ImageUrl>` + `url: Lenient<String>` 等价：两种情形都读作空串）。
+    /// `image_url.url` 的字符串内容；键缺失或不是对象时为 null：
+    /// 两种情形都读作空串。
     image_url: ?[]const u8,
     raw: Value,
 };
@@ -481,7 +479,7 @@ fn toolFromValue(tool: Value) ?ir.ToolDef {
     if (codec_kit.field(tool, "function")) |function| {
         name = codec_kit.textField(function, "name");
         description = codec_kit.textField(function, "description");
-        // 缺失意味着 `{}`；显式 null 保持 null（旧 `get().cloned()` 的区分）。
+        // 缺失意味着 `{}`；显式 null 保持 null。
         parameters = codec_kit.field(function, "parameters");
     } else {
         name = codec_kit.textField(tool, "name");
@@ -784,7 +782,7 @@ const OpenAiStreamEncoder = struct {
     fn init(allocator: Allocator) Allocator.Error!*OpenAiStreamEncoder {
         const self = try allocator.create(OpenAiStreamEncoder);
 
-        // Rust 侧是 `chatcmpl-` + uuid v4 的 simple 形式（32 位小写十六进制）。
+        // 格式为 `chatcmpl-` + uuid v4 的 simple 形式（32 位小写十六进制）。
         const sequence = stream_sequence.fetchAdd(1, .monotonic);
         var bytes: [16]u8 = undefined;
         std.mem.writeInt(u64, bytes[0..8], sequence, .little);
@@ -1040,7 +1038,7 @@ const test_protocol_bridge_tests_openai = struct {
         return std_ct.json.parseFromSliceLeaky(Value, allocator, text, .{}) catch unreachable;
     }
 
-    /// 把编码器输出的帧拆成 JSON（跳过 `[DONE]`）。与 Rust 版一致，每帧只看第一个
+    /// 把编码器输出的帧拆成 JSON（跳过 `[DONE]`）。每帧只看第一个
     /// `data: ` 行。
     fn framesToValues(allocator: Allocator, frames: []const []const u8) Allocator.Error![]Value {
         var out = std_ct.ArrayListUnmanaged(Value).empty;

@@ -17,8 +17,7 @@
 //! | CATALOG_NOT_READY       | 503  | 稍后重试（启动期间）|
 //! | INTERNAL                | 500  | 联系管理员 |
 //!
-//! Rust 侧 `ErrorCode = &'static str`；Zig 用枚举表达同一张表（`text()` 给出线上
-//! 字符串）。
+//! 用枚举表达这张表（`text()` 给出线上字符串）。
 
 const std = @import("std");
 
@@ -34,7 +33,7 @@ pub const ErrorCode = enum {
     catalog_not_ready,
     internal,
 
-    /// 线上字符串（与 Rust 侧 `code::*` 常量一致）。
+    /// 线上字符串。
     pub fn text(self: ErrorCode) []const u8 {
         return @tagName(self);
     }
@@ -64,7 +63,7 @@ pub const GatewayErrorBody = struct {
     /// [`NormalizedError.retryable`] 和 [`NormalizedError.channel_scoped`] 分类，
     /// 从不看 `type`。
     ///
-    /// 所有权：返回体借用 `err` 的 `message`；`err` 必须活过 body（Rust 侧是 clone）。
+    /// 所有权：返回体引用 `err` 的 `message`；`err` 必须活过 body。
     pub fn fromNormalized(err: *const NormalizedError) GatewayErrorBody {
         return .{ .@"error" = .{
             .code = err.code.text(),
@@ -103,9 +102,9 @@ pub fn typeNameForStatus(status: u16) []const u8 {
 /// 归一化错误 —— 内部流转与对外暴露的唯一错误协议。
 ///
 /// 由 forward 的上游分类产出；派发状态机用它决定重试/换候选，protocol-bridge
-/// 把它映射成各协议的错误形状。跨 crate 共享，所以住在契约层。
+/// 把它映射成各协议的错误形状。跨模块共享，所以住在契约层。
 ///
-/// 所有权：`message` 借用；需要长期持有时用 [`NormalizedError.dupe`]。
+/// 所有权：`message` 只是引用；需要长期持有时用 [`NormalizedError.dupe`]。
 pub const NormalizedError = struct {
     code: ErrorCode,
     /// 暴露给客户端的 HTTP 状态。
@@ -116,14 +115,14 @@ pub const NormalizedError = struct {
     /// 请求作用域 4xx（400/413/422）任何渠道都失败 → false。
     /// 换候选只由 `retryable` 决定；这个字段只让非重试的 4xx 降级到下一候选，
     /// 健康记为 Neutral。分类表（本模块的 `status_rules` / [`classifyHttpStatus`]）
-    /// 是全工作区 `channel_scoped` 的唯一真源：`crate::failure_scope.…` 与
+    /// 是全工作区 `channel_scoped` 的唯一真源：`src/core/failure_scope.zig` 与
     /// forward 的 egress 都委托它，因此不会漂移。
     channel_scoped: bool,
     /// 人类可读消息（掩码；不得包含上游密钥/内网地址）。
     message: []const u8,
-    /// 上游 429 携带的 `Retry-After` 提示（毫秒）—— 头存在且可解析时 Some，
+    /// 上游 429 携带的 `Retry-After` 提示（毫秒）—— 头存在且可解析时非 null，
     /// 覆盖派发 429 冷却阶梯（钳到 `cooldown_max_ms`）。非 429 或缺失/不可解析
-    /// 头时恒为 None。
+    /// 头时恒为 null。
     retry_after_ms: ?u64,
 
     /// 按上游状态码分类（issue #16）：`status_rules` 是 core 与 dispatch 中
@@ -133,8 +132,7 @@ pub const NormalizedError = struct {
     /// 5xx → `UPSTREAM_ERROR`，可重试；其他 4xx → `INVALID_API_KEY`，不可重试；
     /// 其他 → `UPSTREAM_ERROR`，状态 502，不可重试。
     ///
-    /// 与 Rust 行为逐条一致：408 必须排在 400..=499 区间之前；401/403/404 是
-    /// 渠道作用域，其余 4xx 不是。
+    /// 408 必须排在 400..=499 区间之前；401/403/404 是渠道作用域，其余 4xx 不是。
     pub fn fromStatus(status: u16, raw_message: []const u8) NormalizedError {
         const http_status: u16 = if (status >= 400 and status <= 599) status else 502;
         const class = classifyHttpStatus(status) orelse StatusClass{
@@ -153,7 +151,7 @@ pub const NormalizedError = struct {
         };
     }
 
-    /// 复制消息，得到自持的归一化错误（Rust `Clone` 的对应物）。
+    /// 复制消息，得到自持的归一化错误。
     pub fn dupe(self: NormalizedError, allocator: std.mem.Allocator) std.mem.Allocator.Error!NormalizedError {
         var out = self;
 

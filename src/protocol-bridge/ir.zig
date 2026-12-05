@@ -8,15 +8,15 @@
 //! - 未知块类型经 [`ContentBlock.unknown`] 原样保留（自定义 JSON 映射：解析时把未知
 //!   `type` 整体放进 `raw`，序列化时原样输出 `raw`，不重新打标签）；
 //! - 未知顶层/嵌套字段经 [`LlmRequest.extra`] / [`ToolDef.extra`] /
-//!   [`SamplingParams.extra`] 保留（Rust 的 `#[serde(flatten)]`）。
+//!   [`SamplingParams.extra`] 保留（平铺收纳未知键，序列化时原样带回）。
 //!
 //! 图像（[`ContentBlock.image`]）已建模；音频/文件等其他多模态块仍未建模，一律落入
 //! [`ContentBlock.unknown`]。
 //!
 //! ## 所有权
 //!
-//! 解码得到的所有字符串都由调用方提供的 allocator 持有（与 Rust 的 `String` 一致）；
-//! 编码只借用这些字符串。生产路径与测试都用 arena 分配器，逐字段释放不必要。
+//! 解码得到的所有字符串都由调用方提供的 allocator 持有；
+//! 编码只引用这些字符串。生产路径与测试都用 arena 分配器，逐字段释放不必要。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -642,7 +642,7 @@ pub fn toolDefFromValue(allocator: Allocator, value: Value) Allocator.Error!Tool
     };
 }
 
-/// `ToolChoice` → JSON（外部标签形状，与 Rust serde 派生一致）。
+/// `ToolChoice` → JSON（外部标签形状）。
 pub fn toolChoiceToValue(allocator: Allocator, choice: ToolChoice) Allocator.Error!Value {
     switch (choice) {
         .auto => return .{ .string = "auto" },

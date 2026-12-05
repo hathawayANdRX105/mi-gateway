@@ -319,7 +319,7 @@ pub const Dispatcher = struct {
         const snap = snapshot_lease.value;
 
         // 候选切片分三步产生：快照直选 → 回退单元 → 过滤后的自有切片。
-        // 每个中间产物都必须活到函数返回（前两者只借用快照/回退单元），因此分别
+        // 每个中间产物都必须活到函数返回（前两者只引用快照/回退单元），因此分别
         // 用 `defer` 管理；`candidates` 只跟踪当前视图。
         const snapshot_candidates = try candidatesFromSnapshot(allocator, snap.units.items, group, public_model);
         defer allocator.free(snapshot_candidates);
@@ -748,8 +748,6 @@ test {
 const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/dispatch.rs` 移植。
 
     const std_ct = @import("std");
 
@@ -1183,8 +1181,6 @@ const test_dispatch_tests_dispatch_filters = struct {
     // - 上下文容量是可行性条件，先于偏好执行：无法容纳提示词 + 输出预算的
     //   窗口会被丢弃；未配置窗口的渠道视为不限容量（中性）。溢出升级会抬高
     //   下限，因此下一次选择只能落到严格更大的窗口。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/dispatch_filters.rs` 移植。
 
     const std_ct = @import("std");
 

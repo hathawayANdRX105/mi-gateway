@@ -37,7 +37,7 @@ pub const ForwardStage = struct {
     settle: ?stream_mod.Settlement = null,
     /// 准入账本；结算时用实际成本对账预扣，而不是整笔退还。
     ledger: ?gateway_core.Ledger = null,
-    /// 组倍率快照；结算与准入必须使用同一个 effective group。
+    /// 计价快照；结算与准入必须使用同一份价目。
     time_control: gateway_dispatch.RealTimeControl = .{},
 
     pub fn init(

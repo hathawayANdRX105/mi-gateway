@@ -14,7 +14,7 @@
 //! 时 stage 立即返回 `StageError.RateLimited`（映射 429），**从不阻塞或排队**。
 //!
 //! 未注册通道**不受并发限制**：直接 `Continue` 通过（每通道一次 warn）。闸门绝不
-//! `or_insert_with(Semaphore::new(0))` —— 零容量信号量会让第一个请求永久死锁。
+//! 为未注册通道补建零容量槽位 —— 零容量槽位会让第一个请求永久死锁。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -22,7 +22,7 @@ const Allocator = std.mem.Allocator;
 const gateway_core = @import("gateway_core");
 const gateway_pipeline = @import("gateway_pipeline");
 
-/// 一个通道的并发槽（Rust `Semaphore` 的对应物）。
+/// 一个通道的并发槽。
 const Slot = struct {
     allocator: Allocator,
     lock: gateway_core.gate.SpinLock = .{},
@@ -65,7 +65,7 @@ const Slot = struct {
     fn available(self: *Slot) usize {
         self.lock.lock();
         defer self.lock.unlock();
-        // 饱和相减：热重载把容量调小到低于在飞数量时，不能下溢 panic。
+        // 饱和相减：热重载把容量调小到低于在飞数量时，不能下溢。
         return if (self.capacity > self.used) self.capacity - self.used else 0;
     }
 
@@ -582,7 +582,7 @@ const test_gate_tests_gate = struct {
             .outcome => |outcome| try std_ct.testing.expect(outcome == .proceed),
             .failure => return error.ExpectedContinue,
         }
-        // 未注册通道不会创建槽条目；查询返回 null 且不 panic。
+        // 未注册通道不会创建槽条目；查询返回 null，不触发错误。
         try std_ct.testing.expectEqual(@as(?usize, null), concurrency_gate.availablePermits("ghost-channel"));
         try std_ct.testing.expect(!state.hasChannel("ghost-channel"));
 

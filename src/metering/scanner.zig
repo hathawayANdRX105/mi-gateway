@@ -1,4 +1,4 @@
-//! 流式 token 扫描器 —— 挂在 `gateway_forward::stream` 管道里。
+//! 流式 token 扫描器 —— 挂在 `gateway_forward.stream` 管道里。
 //!
 //! usage 语义与 [`usage.extractUsage`] 对齐：同一帧同时接受 `OpenAI` 键名
 //! （`prompt_tokens`/`completion_tokens`）与 Claude 键名（`input_tokens`/
@@ -58,9 +58,8 @@ pub const TokenCounts = struct {
 
 /// [`StreamScanner.finish`] 的结果。
 ///
-/// `finish_reason` 借自 scanner（到 [`StreamScanner.deinit`] 之前有效）——对应 Rust
-/// `finish(self)` 消费 scanner、返回自有 `String` 的生命周期：调用方读完即可丢弃
-/// scanner，两者的可观察寿命相同，Zig 侧不为此多分配一次。
+/// `finish_reason` 引用 scanner 内部的缓冲（到 [`StreamScanner.deinit`] 之前有效）：
+/// 调用方读完即可丢弃 scanner，两者寿命相同，不为此多分配一次。
 pub const ScanOutcome = struct {
     counts: TokenCounts,
     finish_reason: ?[]const u8,
@@ -82,7 +81,7 @@ pub const StreamScanner = struct {
     /// 的流或上游不给 reason = null（结算列保持 NULL，绝不发明值）。
     finish_reason: ?[]u8 = null,
 
-    /// 新建空扫描器（Rust `StreamScanner::new`）。
+    /// 新建空扫描器。
     pub fn init(gpa: Allocator) StreamScanner {
         return .{ .gpa = gpa };
     }
@@ -175,7 +174,7 @@ pub const StreamScanner = struct {
 
     /// 结束扫描，返回最终 token 计数与从流里捕获的 finish reason。
     ///
-    /// `prompt` 是上游 usage 缺失时的回退估算输入。返回值 `(TokenCounts, ?String)`：
+    /// `prompt` 是上游 usage 缺失时的回退估算输入。返回 [`ScanOutcome`]：
     /// finish reason 来自最后一个非缺失值（见 [`finish_reason`] 字段文档）；上游不给
     /// 就是 null。
     ///
@@ -201,13 +200,13 @@ pub const StreamScanner = struct {
     }
 };
 
-/// `str::strip_prefix` 的对应物（Zig 0.17 std 已无 `std.mem.stripPrefix`）。
+/// 切掉前缀，前缀不匹配 → null（Zig 0.17 std 已无 `std.mem.stripPrefix`）。
 fn stripPrefix(text: []const u8, prefix: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, text, prefix)) return null;
     return text[prefix.len..];
 }
 
-/// `str::strip_suffix` 的对应物（Zig 0.17 std 已无 `std.mem.stripSuffix`）。
+/// 切掉后缀，后缀不匹配 → null（Zig 0.17 std 已无 `std.mem.stripSuffix`）。
 fn stripSuffix(text: []const u8, suffix: []const u8) ?[]const u8 {
     if (!std.mem.endsWith(u8, text, suffix)) return null;
     return text[0 .. text.len - suffix.len];

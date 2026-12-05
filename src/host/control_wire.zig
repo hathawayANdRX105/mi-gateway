@@ -405,9 +405,21 @@ pub const GrantWire = struct {
         errdefer records.free(allocator, owned_granted);
 
         var expires_at: ?[]const u8 = null;
+        var access: []const []const u8 = &.{};
+        var prices: []GrantPriceWire = &.{};
+        var budgets: []GrantBudgetWire = &.{};
+
+        // 任何早退路径都由此 defer 统一释放已解析的可选字段，避免泄漏。
+        var committed = false;
+        defer if (!committed) {
+            if (expires_at) |text| records.free(allocator, text);
+            if (access.len != 0) records.freeList(allocator, access);
+            if (prices.len != 0) allocator.free(prices);
+            if (budgets.len != 0) allocator.free(budgets);
+        };
+
         if (records.jsonGetString(object, "expiresAt")) |text| expires_at = try records.dupe(allocator, text);
 
-        var access: []const []const u8 = &.{};
         if (object.get("access")) |access_value| {
             switch (access_value) {
                 .null => {},
@@ -421,7 +433,6 @@ pub const GrantWire = struct {
             }
         }
 
-        var prices: []GrantPriceWire = &.{};
         if (object.get("prices")) |prices_value| {
             switch (prices_value) {
                 .null => {},
@@ -435,7 +446,6 @@ pub const GrantWire = struct {
             }
         }
 
-        var budgets: []GrantBudgetWire = &.{};
         if (object.get("budgets")) |budgets_value| {
             switch (budgets_value) {
                 .null => {},
@@ -449,6 +459,7 @@ pub const GrantWire = struct {
             }
         }
 
+        committed = true;
         return .{ .value = .{
             .key = owned_key,
             .user_key = owned_user,

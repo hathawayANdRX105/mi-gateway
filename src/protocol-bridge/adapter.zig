@@ -37,7 +37,7 @@ pub const Protocol = enum {
     /// 其他厂商：不转换，字节原样透传。
     passthrough,
 
-    /// 入站协议决策（pipeline 侧）→ 本 crate 的格式标识。
+    /// 入站协议决策（pipeline 侧）→ 本模块的格式标识。
     ///
     /// 两个值域一一对应但属于不同模块：`ProtocolKind` 是共享面的入站契约（住在
     /// `gateway_core`，由 pipeline facade 重导出、在阶段之间传递），而 `Protocol`
@@ -62,7 +62,7 @@ pub const Protocol = enum {
         return .passthrough;
     }
 
-    /// 稳定的短标签（测试与诊断用；Rust 侧为 `Debug` 名的小写形式）。
+    /// 稳定的短标签（测试与诊断用；枚举名的小写形式）。
     pub fn tag(self: Protocol) []const u8 {
         return switch (self) {
             .openai => "openai",
@@ -76,9 +76,8 @@ pub const Protocol = enum {
 
 /// 协议转换错误。
 ///
-/// Rust 侧 `NotRegistered { from, to }` 携带两个格式值；Zig 错误集不能携带载荷，
-/// 调用点本来就知道自己请求的方向，因此这里只保留类别，由调用方在错误路径上补齐
-/// 方向信息。
+/// 错误集不能携带载荷，而调用点本来就知道自己请求的方向，因此这里只保留类别，
+/// 由调用方在错误路径上补齐方向信息。
 pub const AdapterError = error{
     /// 没有为请求的方向注册编解码器（源或目标缺失）。
     NotRegistered,

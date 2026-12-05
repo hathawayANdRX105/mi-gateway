@@ -82,7 +82,7 @@ pub const HealthState = struct {
     /// `cooldown_streak` 与 `throttle_streak` 从这里按相同的 base 大小窗口衰减。
     anneal_since_ms: u64 = 0,
     /// 触发最近一次冷却的结果（差异化冷却的依据：升级的 401-run Fatal → 最高档；
-    /// 5xx 连续 → 常规曲线；429 → 单独阶梯/Retry-After 档）。None = 从未冷却。
+    /// 5xx 连续 → 常规曲线；429 → 单独阶梯/Retry-After 档）。null = 从未冷却。
     last_cooling_outcome: ?ChannelOutcome = null,
 
     pub const initial: HealthState = .{};
@@ -200,7 +200,7 @@ pub const HealthSetting = struct {
         }
     }
 
-    /// 校验失败对应的静态原因文本（Rust `&'static str` 的对应物）。
+    /// 校验失败对应的静态原因文本。
     pub fn errorMessage(err: ValidateError) []const u8 {
         return switch (err) {
             error.AlphaOutOfRange => "alpha must be finite and in [0, 1]",
@@ -237,10 +237,10 @@ fn HealthHandleImpl(comptime T: type) type {
 /// 管理面对运行中健康表的端口。
 ///
 /// 只有管理面会做的操作：为面板列出每条记录、读取生效配置、live reload 时替换
-/// 配置。引擎保留自己更丰富的热路径 trait（`gateway_dispatch::health::HealthTable`
-/// 带 record / selection gating）；这个端口刻意不暴露它们，管理面无法长进请求路径。
+/// 配置。引擎保留自己更丰富的热路径接口（`gateway_dispatch` 的健康表带
+/// record / selection gating）；这个端口刻意不暴露它们，管理面无法长进请求路径。
 ///
-/// 线程安全：实现必须满足 Rust 侧 `Send + Sync` 的契约。
+/// 线程安全：实现必须可跨线程并发调用。
 pub const HealthHandle = struct {
     context: *anyopaque,
     vtable: *const Vtable,
@@ -248,9 +248,9 @@ pub const HealthHandle = struct {
     pub const Vtable = struct {
         /// 整表读：`(unit_key, state)` 每条当前记录。只读，不结算过期冷却 ——
         /// 查询面没有数据面副作用。返回的切片与其中的 `unit_key` 归调用方所有
-        /// （Rust 侧返回 `Vec`；此处由调用方传入 allocator 并负责释放）。
+        /// （由调用方传入 allocator 并负责释放）。
         entries: *const fn (context: *anyopaque, allocator: Allocator) Allocator.Error![]HealthEntry,
-        /// 当前生效配置（活值的克隆）。
+        /// 当前生效配置（活值的复制）。
         config: *const fn (context: *anyopaque) HealthSetting,
         /// 运行时替换整份配置。只换参数：冷却/连续计数/EWMA 状态从不重置。
         set_config: *const fn (context: *anyopaque, config: HealthSetting) void,

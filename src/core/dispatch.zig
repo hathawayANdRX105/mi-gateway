@@ -87,7 +87,7 @@ pub const Snapshot = struct {
     ///
     /// 过滤条件与派发选择层一致：`group` 相等、`public_model` 相等、
     /// `status == STATUS_ENABLED`，并且所属渠道存在且 `status == STATUS_ENABLED`。
-    /// 结果借用快照内部存储，生命周期与快照相同。
+    /// 结果引用快照内部存储，生命周期与快照相同。
     pub fn enabledUnitsFor(
         self: *const Snapshot,
         group: []const u8,
@@ -114,7 +114,7 @@ pub const Snapshot = struct {
 
 /// 派发器选择层运行哪种调度策略。
 ///
-/// 配置数据（Rust 侧 serde；线上形状 `{"kind":"p2c"}` / `{"kind":"weighted_random"}`），
+/// 配置数据（线上形状 `{"kind":"p2c"}` / `{"kind":"weighted_random"}`），
 /// 由装配层解析成 `Selector` 实现。两种策略共享硬门（启用位、请求内排除、冷却）
 /// 与 sticky 先验加成契约；区别只在合格池中的选择方式：
 ///
@@ -129,7 +129,7 @@ pub const SelectorKind = enum {
     /// 在合格池中按静态权重加权随机。
     weighted_random,
 
-    /// serde `rename_all = "snake_case"` 的线上字符串。
+    /// 线上字符串（snake_case）。
     pub fn wireName(self: SelectorKind) []const u8 {
         return switch (self) {
             .p2c => "p2c",
@@ -179,9 +179,9 @@ fn DispatcherHandleImpl(comptime T: type) type {
 /// 管理面对运行中派发器的端口。
 ///
 /// 只有管理面会做的操作：读取当前目录快照（健康面板 join、`/v1/models` 路由
-/// 列举），reload 时安装刚加载的快照。选择本身留在引擎自己的 `Dispatch` trait 后。
+/// 列举），reload 时安装刚加载的快照。选择本身留在引擎自己的 `Dispatch` 接口后。
 ///
-/// 线程安全：实现必须满足 Rust 侧 `Send + Sync` 的契约（可跨线程并发调用）。
+/// 线程安全：实现必须可跨线程并发调用。
 pub const DispatcherHandle = struct {
     pub const SnapshotLease = gate.SharedSnapshot(Snapshot).Lease;
 

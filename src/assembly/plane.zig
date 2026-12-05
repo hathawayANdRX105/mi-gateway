@@ -46,6 +46,8 @@ pub const Gateway = struct {
     /// 计价 / 余额快照句柄；`null` = 该形态没有对应消费方。
     pricing_snapshot: ?gateway_gate.PricingSnapshotHandle = null,
     quota_snapshot: ?gateway_gate.QuotaSnapshotHandle = null,
+    /// 权益快照句柄；热重载时替换其中的权益代。
+    grant_snapshot: gateway_gate.GrantSnapshotHandle,
     /// 准入账本端口；`null` = 本形态没有预扣。热重载用它把新额度快照重新播种进
     /// 内存余额，而不必重建数据面。
     ledger: ?gateway_core.Ledger = null,

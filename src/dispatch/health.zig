@@ -646,8 +646,6 @@ test {
 const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/dispatch.rs` 移植。
 
     const std_ct = @import("std");
 

@@ -15,9 +15,9 @@ const Allocator = std.mem.Allocator;
 
 /// 通道级请求体重写规格（纯数据，随候选一起传递）。
 ///
-/// Rust 侧 `fields` 是 `HashMap<String, serde_json::Value>`；Zig 侧以原始 JSON 文本
-/// 保存注入值（`Field.json`），重写时解析进同一次解析的 arena —— 语义一致，且调用
-/// 点不需要构造 `std.json.Value`（其字符串生命周期绑定在解析文档上）。
+/// `fields` 以原始 JSON 文本保存注入值（`Field.json`），重写时解析进同一次
+/// 解析的 arena，调用点不需要构造 `std.json.Value`（其字符串生命周期绑定在
+/// 解析文档上）。
 pub const InjectSpec = struct {
     /// 注入字段：只补客户端没有显式发送的键（客户端值永远优先）。
     fields: []const Field = &.{},
@@ -39,8 +39,8 @@ pub const InjectSpec = struct {
 /// 对 JSON 对象：客户端没有显式发送的 [`InjectSpec.fields`] 条目会被注入（客户端值
 /// 永远优先），随后删除 [`InjectSpec.drop_fields`] 里的每个名字 —— drop 在 inject
 /// 之后，因此同时出现在两个列表里的键最终被删除。对象重新序列化为合法 JSON，未触及
-/// 的字段保持原值。重序列化保留插入顺序（Zig `ObjectMap` 是 `StringArrayHashMap`；
-/// Rust 侧 `serde_json::Map` 按键排序），所以只有非对象 body 保证与输入逐字节相等。
+/// 的字段保持原值。重序列化保留插入顺序（`ObjectMap` 是 `StringArrayHashMap`），
+/// 只有非对象 body 保证与输入逐字节相等。
 ///
 /// 返回的切片由 `allocator` 拥有；调用方负责释放。
 pub fn rewriteBody(allocator: Allocator, body: []const u8, spec: *const InjectSpec) Allocator.Error![]u8 {

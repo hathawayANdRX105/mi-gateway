@@ -17,7 +17,7 @@
 //!
 //! 下方解码/编码助手中，每个 Gemini 字段名只声明一次；其余顶层键都落入
 //! `LlmRequest.extra` 并原样带回。线上解码是宽松的：类型不匹配时降级为默认值，
-//! 而不是使请求/响应失败；键存在性（`Present`）保留“键缺失”与
+//! 而不是使请求/响应失败；键存在性保留“键缺失”与
 //! “键存在且为显式 JSON null”的区别（例如 part 的 `text` 键）。
 //!
 //! ## 本模块修复的三个既有缺陷（G1）
@@ -216,7 +216,7 @@ pub const Codec = struct {
     /// Gemini 非流式响应体 → IR。
     ///
     /// 上游是敌意输入：非对象响应体或任何缺失字段都解码为空 IR，
-    /// 而不是失败（旧的 `.unwrap_or_default()` 契约）。
+    /// 而不是失败（长期的宽松解码契约）。
     pub fn decodeResponse(_: *Codec, allocator: Allocator, body: []const u8) anyerror!ir.LlmResponse {
         const root = try codec_kit.decodeBody(allocator, body);
         // 只建模第一个候选（旧的 candidates[0] 契约）。
@@ -370,8 +370,8 @@ fn lenientString(container: Value, key: []const u8) []const u8 {
     return optionalString(container, key) orelse "";
 }
 
-/// `Lenient<Option<String>>`：只有 JSON 字符串产生 Some；null 与其他
-/// 所有形状都降级为 None。
+/// 宽松的可选字符串：只有 JSON 字符串产生值；null 与其他
+/// 所有形状都降级为 null。
 fn optionalU64(container: Value, key: []const u8) ?u64 {
     const item = codec_kit.field(container, key) orelse return null;
     return switch (item) {
@@ -380,7 +380,7 @@ fn optionalU64(container: Value, key: []const u8) ?u64 {
     };
 }
 
-/// `Lenient<Option<f64>>`：只接受 JSON 数字；字符串、布尔值和 null 均为 None。
+/// 宽松的可选浮点：只接受 JSON 数字；字符串、布尔值和 null 均返回 null。
 fn optionalF64(container: Value, key: []const u8) ?f64 {
     const item = codec_kit.field(container, key) orelse return null;
     return switch (item) {
@@ -658,7 +658,7 @@ const GeminiStreamEncoder = struct {
     }
 
     /// 上游已经发出自己的终止帧：Gemini 没有需要屏蔽的独立
-    /// 终止信号，因此这是空操作（Rust trait 默认实现）。
+    /// 终止信号，因此这是空操作。
     pub fn markDone(_: *GeminiStreamEncoder) void {}
 
     fn findTool(self: *GeminiStreamEncoder, index: u32) ?*ToolCall {
@@ -674,7 +674,7 @@ const GeminiStreamEncoder = struct {
         return &self.tools.items[self.tools.items.len - 1];
     }
 
-    /// BTreeMap 的迭代顺序：按 index 升序。
+    /// 排序以获得确定顺序：按 index 升序。
     fn sortTools(self: *GeminiStreamEncoder) void {
         var i: usize = 1;
         while (i < self.tools.items.len) : (i += 1) {

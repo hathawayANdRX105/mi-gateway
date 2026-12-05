@@ -112,6 +112,9 @@ pub const Runtime = struct {
             if (quota_generation) |generation| handle.discard(generation);
         };
 
+        const grant_generation = try gateway.grant_snapshot.reserve();
+        errdefer gateway.grant_snapshot.discard(grant_generation);
+
         // 派发器先发布：它会让新目录的每渠道并发 / token 预算先注册，失败时
         // 旧目录保持不变（所有权归调用方）。
         try gateway.dispatcher.setSnapshot(fetched.dispatch);
@@ -146,6 +149,12 @@ pub const Runtime = struct {
                 ledger.reseed(lease.value);
             }
         }
+
+        // 权益代随目录一起发布：结算回传的预算消耗、新增/撤销权益在下一次
+        // 重载即生效，不需要重启数据面。
+        grant_generation.* = fetched.grants;
+        fetched.grants_owned = false;
+        gateway.grant_snapshot.publish(grant_generation);
     }
 };
 

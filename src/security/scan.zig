@@ -1,21 +1,19 @@
 //! 过滤词扫描 —— 一次性文本过滤（[`WordFilter`]）与跨块流式过滤
 //! （[`StreamFilter`]）
 //!
-//! Rust 原实现构建 `aho-corasick` 自动机。Zig 0.17 标准库没有 Aho-Corasick
-//! 实现，因此本文件提供真正的自动机：在 ASCII 折叠后的字节上构建 goto trie，
-//! 通过 BFS 构建失败链接，并合并输出链接，使每个状态都能报告所有在此结束
-//! 的模式。匹配采用 `aho-corasick` 默认匹配种类的标准（最左优先）语义：
-//! 报告非重叠匹配，优先选择最早的起点；起点相同时，优先选择词表中先声明
-//! 的模式。
+//! Zig 0.17 标准库没有 Aho-Corasick 实现，因此本文件提供真正的
+//! 自动机：在 ASCII 折叠后的字节上构建 goto trie，通过 BFS 构建失败链接，
+//! 并合并输出链接，使每个状态都能报告所有在此结束的模式。匹配采用
+//! 标准的最左优先语义：报告非重叠匹配，优先选择最早的起点；起点相同时，
+//! 优先选择词表中先声明的模式。
 //!
-//! 接线位置与配置格式在 crate 根模块中说明。
+//! 接线位置与配置格式在装配层（src/assembly/）说明。
 
 const std = @import("std");
 
 const wordlist = @import("wordlist.zig");
 
-/// ASCII 大小写折叠：只折叠 ASCII 字母；CJK 与其余 UTF-8 字节逐字节比较，
-/// 与 `AhoCorasick::builder().ascii_case_insensitive(true)` 完全一致。
+/// ASCII 大小写折叠：只折叠 ASCII 字母；CJK 与其余 UTF-8 字节逐字节比较。
 fn foldByte(byte: u8) u8 {
     return std.ascii.toLower(byte);
 }
@@ -45,14 +43,13 @@ pub const WordFilter = struct {
     gpa: std.mem.Allocator,
     /// 按配置顺序（优先级顺序）持有的模式副本。
     patterns: [][]u8,
-    /// 替换文本（一个自有副本；Rust 原实现为每个模式克隆一次，
-    /// 但所有克隆的值都相同）。
+    /// 替换文本（一个自有副本，所有模式共用）。
     replacement: []u8,
     max_pattern_len: usize,
     nodes: std.ArrayListUnmanaged(Node),
 
-    /// [`filter`] 的结果：没有匹配时为 borrowed，否则为 owned。
-    /// 将 Rust 的 `Cow<'a, str>` 拆分显式表达出来。
+    /// [`filter`] 的结果：没有匹配时为 borrowed，否则为 owned，
+    /// 显式区分“返回输入切片的引用”与“返回新分配的副本”。
     pub const FilterOutcome = union(enum) {
         borrowed: []const u8,
         owned: []u8,
@@ -78,8 +75,7 @@ pub const WordFilter = struct {
     /// 笔误会把 `"a bad"` 变成 `"XaX XbXaXdX"`，让 `hasMatch` 永远为真，
     /// 并破坏零分配快速路径。配置是信任边界，因此必须拒绝空条目。
     ///
-    /// Rust 原实现无法构建自动机时会 panic（静默失败的过滤器会让网关
-    /// 失去过滤）。这里的自动机没有状态数上限；唯一失败是分配失败，该错误
+    /// 这里的自动机没有状态数上限；唯一失败是分配失败，该错误
     /// 会返回给调用方决定 —— 不存在“不过滤也继续运行”的路径。
     pub fn init(gpa: std.mem.Allocator, config: wordlist.FilterConfig) std.mem.Allocator.Error!WordFilter {
         var self: WordFilter = .{
@@ -347,8 +343,8 @@ pub const StreamFilter = struct {
     /// 尚未确认可发送的**源文本**（未替换）。
     pending: std.ArrayList(u8) = .empty,
 
-    /// 从共享的 [`WordFilter`] 创建流式过滤器。过滤器必须比流式过滤器
-    /// 活得更久（对应 Rust 的 `Arc<WordFilter>` 借用）。
+    /// 从共享的 [`WordFilter`] 创建流式过滤器。本结构只持有指向它的
+    /// 指针，不共享所有权，因此过滤器必须比流式过滤器活得更久。
     pub fn init(gpa: std.mem.Allocator, filter: *const WordFilter) StreamFilter {
         return .{ .gpa = gpa, .filter = filter };
     }
@@ -465,7 +461,7 @@ const test_security_tests_filter = struct {
         defer filter.deinit();
         try std_ct.testing.expect(filter.isEmpty());
 
-        // 没有匹配时，过滤器返回借用切片（零分配）。
+        // 没有匹配时，过滤器返回的切片不持有所有权（零分配）。
         const text = "Hello world";
         const result = try filter.filter(gpa, text);
         defer result.deinit(gpa);

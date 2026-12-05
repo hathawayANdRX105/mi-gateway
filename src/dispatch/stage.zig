@@ -58,7 +58,7 @@ pub const DispatchStage = struct {
         const group = if (ctx.token) |token| token.group else "";
         const public_model = ctx.requested_model orelse "";
 
-        // `stickyChannelFor` 返回的粘性渠道键是本次调用拥有的副本；`select` 只借用它，
+        // `stickyChannelFor` 返回的粘性渠道键是本次调用拥有的副本；`select` 只引用它，
         // 成功/失败/中途出错都必须在这里释放。
         const sticky_channel_key = try self.stickyChannelFor(ctx.allocator, ctx);
         defer if (sticky_channel_key) |key| ctx.allocator.free(key);
@@ -126,13 +126,10 @@ const test_dispatch_tests_assemble = struct {
     // 协议桥 —— 能让一个请求完整运行并产生响应，且渠道归因信息能保留到
     // 响应扩展中。
     //
-    // Rust 原版向 `ForwardStage` 注入模拟 `Egress`。Zig 移植版尚未把
-    // `ForwardStage`/`ProtocolBridgeStage` 拆进本模块的导入边界，因此这里
-    // 的两个中间阶段沿用 Rust 测试思路中的测试替身：一个转发阶段产生固定
-    // 上游响应，一个桥接阶段把 `ctx.upstream` 打包进最终响应。它们之前的
-    // 所有阶段（门链、调度器、调度阶段）和之后的流水线归因均使用真实实现。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/assemble.rs` 移植。
+    // `ForwardStage`/`ProtocolBridgeStage` 尚未拆进本模块的导入边界，因此
+    // 两个中间阶段使用测试替身：一个转发阶段产生固定上游响应，一个桥接
+    // 阶段把 `ctx.upstream` 打包进最终响应。它们之前的所有阶段（门链、
+    // 调度器、调度阶段）和之后的流水线归因均使用真实实现。
 
     const std_ct = @import("std");
 
@@ -360,8 +357,6 @@ test {
 const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
-    //
-    // 从 Rust `crates/gateway-dispatch/tests/dispatch.rs` 移植。
 
     const std_ct = @import("std");
 

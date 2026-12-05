@@ -5,21 +5,20 @@
 //! 在不依赖 `gateway-gate` 的前提下构造 token / user / quota / group / pricing
 //! 快照。
 //!
-//! Rust 侧存成 `Arc<ArcSwap<T>>`（`SharedSnapshot*` 别名）：reload 路径把新值存进
-//! **同一个**实例，所有持有者（闸门、结算 sink、reload 路由）无需重建组件就能
-//! 看到新数据。Zig 侧用 [`SharedSnapshot`]（堆上装箱的代 + 自旋锁保护当前指针）
-//! 表达同一语义，并额外给读者发租约：被替换的旧代在最后一个读者释放时回收，
-//! 因此热重载不会随重载次数累积内存。
+//! 快照存进 [`SharedSnapshot`]（堆上装箱的代 + 自旋锁保护当前指针）：reload
+//! 路径把新值存进**同一个**实例，所有持有者（闸门、结算 sink、reload 路径）
+//! 无需重建组件就能看到新数据。读者额外拿租约：被替换的旧代在最后一个读者
+//! 释放时回收，因此热重载不会随重载次数累积内存。
 //!
-//! 并发：Rust 侧这些结构靠 `DashMap` 提供内部可变性与线程安全。Zig 标准库在
-//! 0.17 把阻塞锁移进 `std.Io`（需要 `Io` 参数），所以此处用 [`SpinLock`]
-//! （`std.atomic.Mutex` + 自旋）保持 “`&self` 更新、跨线程安全” 的同一契约。
+//! 并发：这些结构靠 [`SpinLock`]（`std.atomic.Mutex` + 自旋）提供内部可变性与
+//! 线程安全。Zig 标准库在 0.17 把阻塞锁移进 `std.Io`（需要 `Io` 参数），
+//! 所以此处自旋，保持 “`&self` 更新、跨线程安全” 的契约。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const records = @import("records.zig");
 
-/// 自旋锁：`DashMap` 分片锁在本移植中的对应物。
+/// 自旋锁：每个快照哈希表一把的轻量锁。
 ///
 /// 临界区只覆盖一次哈希表操作（微秒级），自旋是合适的；它不是给长临界区用的。
 pub const SpinLock = struct {
@@ -130,14 +129,14 @@ pub const TokenSnapshot = struct {
         return removed.value;
     }
 
-    /// 查询（浅拷贝；字符串借用快照存储，条目被移除/替换前有效）。
+    /// 查询（浅拷贝；字符串引用快照存储，条目被移除/替换前有效）。
     pub fn lookup(self: *TokenSnapshot, hash: *const [32]u8) ?TokenEntry {
         self.lock.lock();
         defer self.lock.unlock();
         return self.by_hash.get(hash.*);
     }
 
-    /// 查询指针（借用；下一次变更前有效）。
+    /// 查询指针（引用快照存储；下一次变更前有效）。
     pub fn lookupPtr(self: *TokenSnapshot, hash: *const [32]u8) ?*const TokenEntry {
         self.lock.lock();
         defer self.lock.unlock();
@@ -203,7 +202,7 @@ pub const UserSnapshot = struct {
         return removed.value;
     }
 
-    /// 查询（浅拷贝；字符串借用快照存储）。
+    /// 查询（浅拷贝；字符串引用快照存储）。
     pub fn lookup(self: *UserSnapshot, user_key: []const u8) ?records.UserRecord {
         self.lock.lock();
         defer self.lock.unlock();
@@ -240,9 +239,9 @@ pub const internal_units_per_dollar: f64 = 500_000.0;
 
 /// 计价快照。查询：(model, group) → (model, default) → (model, wildcard) → null。
 ///
-/// 键结构是 model → group → row，而不是 `(String, String)` 元组键：元组键无法被
-/// 借用，每次计价查询（每个计费请求一次）都得为探查 map 分配两个 `String`。
-/// 嵌套 map 用 `&str` 探查。
+/// 键结构是 model → group → row，而不是 `(model, group)` 拼接键：拼接键无法
+/// 直接用切片探查，每次计价查询（每个计费请求一次）都得分配两个新键。
+/// 嵌套哈希表用 `[]const u8` 切片键探查，零分配。
 ///
 /// 所有操作都是哈希表单次探查；`n` = 价格行数。
 pub const PricingSnapshot = struct {
@@ -311,7 +310,7 @@ pub const PricingSnapshot = struct {
 
     /// 精确 `(model, group)` 行，依次回退到该模型的 [`pricing_baseline_group`] 桶与
     /// [`pricing_wildcard_group`] 桶。
-    /// 开销：O(1)，零分配（查询借用两个键）。
+    /// 开销：O(1)，零分配（查询只引用两个键）。
     pub fn lookup(self: *PricingSnapshot, model: []const u8, group: []const u8) ?PriceRow {
         self.lock.lock();
         defer self.lock.unlock();
@@ -442,7 +441,7 @@ pub const QuotaSnapshot = struct {
         gop.value_ptr.* = amount;
     }
 
-    /// 余额增减（饱和运算，与 Rust `saturating_add` 一致）。
+    /// 余额增减（饱和运算）。
     pub fn add(self: *QuotaSnapshot, token_key: []const u8, delta: i64) Allocator.Error!void {
         const owned = try self.allocator.dupe(u8, token_key);
         errdefer self.allocator.free(owned);

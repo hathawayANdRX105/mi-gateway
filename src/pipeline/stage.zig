@@ -31,8 +31,8 @@ pub const StageOutcome = union(enum) {
     stream: ctx.PipeStream,
 };
 
-/// 保留载荷的 Rust `Result<StageOutcome, StageError>` 对应物。内存分配和 I/O
-/// 失败仍由 Zig 错误联合承载；领域拒绝仍作为数据返回。
+/// 同时承载阶段载荷与领域错误：内存分配和 I/O
+/// 失败仍由错误联合承载；领域拒绝仍作为数据返回。
 pub const StageRunOutcome = union(enum) {
     outcome: StageOutcome,
     failure: StageError,
@@ -52,7 +52,7 @@ fn StageImpl(comptime T: type) type {
 }
 
 /// 类型擦除的同步阶段。每个工作线程处理一个阻塞连接，
-/// 因此 Rust 异步 trait 变为直接的 vtable 调用，阶段顺序与背压语义保持不变。
+/// 因此阶段接口是直接的 vtable 调用，阶段顺序与背压语义保持不变。
 pub const Stage = struct {
     context: *anyopaque,
     vtable: *const Vtable,

@@ -1,7 +1,6 @@
 //! `graylist` — 闸门 6：连续失败封禁（暴力破解防护）。
 //!
-//! Rust 用 `DashMap` + `Instant`；Zig 侧用 [`gateway_core.gate.SpinLock`] 保护两张
-//! 表，单调时钟纳秒表达 `Instant`。
+//! 用 [`gateway_core.gate.SpinLock`] 保护两张表，单调时钟纳秒表达时间。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -16,9 +15,9 @@ const snapshot = @import("snapshot.zig");
 
 /// 连续失败计入封禁的阈值。
 pub const fail_streak_threshold: u32 = 5;
-/// 单次封禁时长（纳秒；Rust `Duration::from_secs(60)`）。
+/// 单次封禁时长（60 秒，纳秒计）。
 pub const block_duration: i128 = 60 * std.time.ns_per_s;
-/// 失败计数窗口（窗口内没有新失败则 streak 重置；Rust `Duration::from_secs(300)`）。
+/// 失败计数窗口（窗口内没有新失败则 streak 重置，300 秒）。
 pub const streak_window: i128 = 300 * std.time.ns_per_s;
 
 /// 每个 key 一条失败计数 + 一个临时封禁截止时间。
@@ -28,7 +27,7 @@ pub const FailEntry = struct {
     window_start_ns: i128,
 };
 
-/// 灰名单状态：两张表的内部可变性由自旋锁提供（`DashMap` 的对应物）。
+/// 灰名单状态：两张表的内部可变性由自旋锁提供。
 pub const GrayListState = struct {
     allocator: Allocator,
     fail_lock: gateway_core.gate.SpinLock = .{},

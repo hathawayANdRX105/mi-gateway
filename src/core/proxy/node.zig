@@ -1,11 +1,11 @@
 //! `node` —— `ProxyNode`：一个解析后的代理节点
 //!
 //! 解析只是配置映射，从不拨号：分享链接或 URL 变成一个 [`ProxyNode`] 值。协议
-//! 握手（HTTP CONNECT / SOCKS5 走 reqwest，vless/vmess/ss/trojan 走 meow 适配器）
-//! 属于 `gateway-proxy` —— 正是为了让管理面能在不把出站引擎拉进闭包的前提下
+//! 握手（HTTP CONNECT / SOCKS5 拨号、vless/vmess/ss/trojan 等协议适配器）属于
+//! `gateway_proxy` 引擎 —— 正是为了让管理面能在不把出站引擎拉进闭包的前提下
 //! 点名一个节点。
 //!
-//! reqwest 投影（`to_reqwest_proxy`）同理留在 `gateway-proxy`：那是引擎类型。
+//! 出站投影（`toProxySpec`）同理留在 `gateway_proxy`：那是引擎类型。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -65,7 +65,7 @@ pub const BasicAuth = struct {
 /// 节点传输选项（从 URL 查询串解析）。
 ///
 /// vless / vmess / hysteria2 / anytls / snell 五种协议共用；其他协议恒为 null。
-/// 字段语义与默认值不变（Rust 侧从 `VlessOpts` 纯符号改名为 `NodeOpts`）。
+/// 字段语义与默认值不变（类型名由 `VlessOpts` 改为 `NodeOpts`）。
 ///
 /// 查询参数键沿用常见分享链接约定：
 /// - `flow=xtls-rprx-vision` —— XTLS-Vision 内层流模式（VLESS）
@@ -322,7 +322,7 @@ fn optsFromQuery(allocator: Allocator, uri: std.Uri, scheme: ProxyScheme) Alloca
         } else if (std.mem.eql(u8, key, "sid")) {
             try setOpt(allocator, &opts.sid, value);
         } else if (std.mem.eql(u8, key, "insecure") or std.mem.eql(u8, key, "allowInsecure")) {
-            // 分享链接习惯写 insecure=1，而不是 Rust 布尔字面量。
+            // 分享链接习惯写 insecure=1，而不是 true/false 字面量。
             opts.insecure = std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true");
         } else if (std.mem.eql(u8, key, "version")) {
             try setOpt(allocator, &opts.version, value);
@@ -380,7 +380,7 @@ fn dupeStringList(allocator: Allocator, items: []const []const u8) Allocator.Err
     return out;
 }
 
-/// 解析错误（Rust 侧 `enum ParseError { Invalid(String) }` 的对应物）。
+/// 解析错误：消息为堆分配，调用方用 `deinit` 释放。
 pub const ParseError = struct {
     message: []u8,
 
@@ -393,7 +393,7 @@ pub const ParseError = struct {
     }
 };
 
-/// `Result<ProxyNode, ParseError>` 的 Zig 形状。
+/// 解析结果：成功带节点，失败带 [`ParseError`]。
 pub const ParseOutcome = union(enum) {
     node: ProxyNode,
     invalid: ParseError,

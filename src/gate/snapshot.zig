@@ -4,7 +4,7 @@
 //! 交给闸门。
 //!
 //! 快照容器本身是与管理面共享的词汇，住在注入面 `gateway_core.gate`；本模块重导出
-//! 它们，使历史上的 `gateway_gate::snapshot::…` 路径继续可解析，并保留闸门本地
+//! 它们，使历史上的 `gateway_gate.snapshot.…` 路径继续可解析，并保留闸门本地
 //! 的视图助手：IP 白名单，以及闸门读取的契约记录投影。
 //!
 //! `TokenEntry` 组合契约的 [`records.TokenRecord`] 并附加闸门私有的
@@ -29,7 +29,7 @@ pub const TokenSnapshot = gateway_core.gate.TokenSnapshot;
 pub const UserSnapshot = gateway_core.gate.UserSnapshot;
 pub const estimateMaxOutputCost = gateway_core.gate.estimateMaxOutputCost;
 
-/// `Arc<ArcSwap<T>>` 的构造函数（Rust 侧是 `Arc::new(ArcSwap::from_pointee(x))`）。
+/// 共享快照句柄 `SharedSnapshot(T)` 的构造函数。
 ///
 /// `gateway_core.gate` 只导出句柄别名（`SharedTokenSnapshot` 等是指针类型），
 /// 构造新句柄需要泛型本身，因此在这里补一个重导出。
@@ -43,7 +43,7 @@ const IpPolicyJsonView = struct { cidrs: []const []const u8 };
 
 /// IP 白名单（CIDR 前缀集合）。空集合 = 全部放行。
 ///
-/// 内部保存原始 CIDR 文本并在查询时解析（与 Rust 侧一致：列表短，解析成本可忽略）。
+/// 内部保存原始 CIDR 文本并在查询时解析（列表短，解析成本可忽略）。
 pub const IpPolicy = struct {
     /// 拥有 `cidrs` 的分配器；`allowsEveryone()` 不拥有任何东西，故为 null。
     allocator: ?Allocator = null,
@@ -54,7 +54,7 @@ pub const IpPolicy = struct {
         return .{};
     }
 
-    /// 复制 `cidrs` 构造策略（Rust `from_cidrs` 的对应物）。
+    /// 复制 `cidrs` 构造策略。
     pub fn fromCidrs(allocator: Allocator, prefixes: []const []const u8) Allocator.Error!IpPolicy {
         return .{ .allocator = allocator, .entries = try records.dupeList(allocator, prefixes) };
     }
@@ -67,8 +67,8 @@ pub const IpPolicy = struct {
         return self.entries;
     }
 
-    /// 从 JSON 对象读取（Rust `#[derive(Deserialize)]` 的对应物，形状
-    /// `{"cidrs": ["10.0.0.0/24", ...]}`）。
+    /// 从 JSON 对象读取，形状
+    /// `{"cidrs": ["10.0.0.0/24", ...]}`。
     pub fn fromJsonValue(allocator: Allocator, value: std.json.Value) Allocator.Error!records.ParseOutcome(IpPolicy) {
         const object = switch (value) {
             .object => |inner| inner,
@@ -95,15 +95,15 @@ pub const IpPolicy = struct {
         return .{ .value = .{ .allocator = allocator, .entries = prefixes } };
     }
 
-    /// 序列化为 `{"cidrs": [...]}`（Rust `#[derive(Serialize)]` 的对应物）。
+    /// 序列化为 `{"cidrs": [...]}`。
     pub fn toJson(self: *const IpPolicy, allocator: Allocator) Allocator.Error![]u8 {
         return std.json.Stringify.valueAlloc(allocator, IpPolicyJsonView{ .cidrs = self.entries }, .{});
     }
 
     /// 文本 IP 是否落在任一前缀内；空集合放行一切。
     ///
-    /// Rust 侧入参是已解析的 `IpAddr`；Zig 侧请求元数据里是文本地址，因此在这里
-    /// 解析。文本非法 → 拒绝（白名单语义下“无法确认”不放行）。
+    /// 请求元数据里是文本地址，因此在这里解析。
+    /// 文本非法 → 拒绝（白名单语义下“无法确认”不放行）。
     pub fn allows(self: *const IpPolicy, ip_text: []const u8) bool {
         if (self.entries.len == 0) return true;
         const ip = std.Io.net.IpAddress.parse(ip_text, 0) catch return false;
@@ -180,7 +180,7 @@ fn parseCidr(text: []const u8) !CidrRange {
 }
 
 // ============================================================================
-// ArcSwap 句柄别名（闸门本地）
+// 共享快照句柄别名（闸门本地）
 // ============================================================================
 
 pub const IpPolicyHandle = *SharedSnapshot(IpPolicy);
@@ -189,8 +189,8 @@ pub const IpPolicyHandle = *SharedSnapshot(IpPolicy);
 // 视图扩展 —— 契约记录 → 闸门视图
 // ============================================================================
 //
-// Rust 用 `impl UserView for UserRecord` 给记录加方法；Zig 不能在外部类型上挂
-// 方法，因此同名 trait 变成一组自由函数，调用点写作 `UserView.isEnabled(&rec)`。
+// Zig 不能在外部类型上挂方法，因此同名命名空间下是一组
+// 自由函数，调用点写作 `UserView.isEnabled(&rec)`。
 
 /// `UserRecord` → 闸门视图字段。
 pub const UserView = struct {
@@ -200,7 +200,7 @@ pub const UserView = struct {
     }
 
     /// `auth_version` 单调性 —— 用于“改密 / 二次验证后旧 token 立即失效”。
-    /// 这里与 Rust 一致，用 `meta.schema_version` 作粗粒度代理；真实
+    /// 用 `meta.schema_version` 作粗粒度代理；真实
     /// `auth_version` 由同步层维护。
     pub fn authVersion(record: *const records.UserRecord) u64 {
         return record.meta.schema_version;
@@ -251,12 +251,12 @@ pub fn unixSeconds() i64 {
     return @intCast(@divFloor(realtimeNanos(), std.time.ns_per_s));
 }
 
-/// 单调时钟纳秒（Rust `Instant` 的对应物，用于灰名单窗口）。
+/// 单调时钟纳秒（用于灰名单窗口）。
 pub fn monotonicNanos() i128 {
     return clockNanos(.MONOTONIC);
 }
 
-/// 实时时钟纳秒（Rust `SystemTime` 的对应物）。
+/// 实时时钟纳秒。
 pub fn realtimeNanos() i128 {
     return clockNanos(.REALTIME);
 }

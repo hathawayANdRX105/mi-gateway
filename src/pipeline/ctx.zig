@@ -33,8 +33,8 @@ const EmptyByteStreamImpl = struct {
     fn deinit(_: *anyopaque) void {}
 };
 
-/// 用于替代 Rust `Stream<Item = Result<Bytes>>` 的拉取式流。返回的数据块
-/// 在下次调用前一直处于借用状态；消费方必须在再次拉取前完成写入。
+/// 拉取式字节流。返回的数据块不持有所有权，
+/// 仅保证有效到下次调用；消费方必须在再次拉取前完成写入。
 pub const ByteStream = struct {
     context: *anyopaque,
     vtable: *const Vtable,
@@ -88,7 +88,7 @@ pub const Response = struct {
     status: u16 = 200,
     headers: []const Header = &.{},
     body: Body = .empty,
-    /// 类型化 `http::Extensions` 条目的 Zig 对应物。
+    /// 随响应携带的类型化归属条目。
     attribution: ?RouteAttribution = null,
 
     pub fn deinit(self: *Response) void {

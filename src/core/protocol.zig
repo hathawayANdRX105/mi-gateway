@@ -1,7 +1,7 @@
 //! 入站协议词汇：客户端面协议种类，以及请求路径 → 识别出的 URL 形状。
 //!
 //! 这是入口语法 —— “客户端说的是哪家方言、URL 本身指向什么” —— 不是字节转换
-//! （那住在编解码引擎里）。它放在共享面，是因为分类结果必须被每个阶段 crate
+//! （那住在编解码引擎里）。它放在共享面，是因为分类结果必须被每个阶段模块
 //! 读到（gate 需要在 forward 之前拿到路径携带的模型），而执行它的引擎高一层。
 //!
 //! 解析是纯的、基于段的：按 `/` 切分、丢弃空段、版本段决定方言族。刻意**不做**
@@ -59,8 +59,8 @@ pub const RequestPath = union(enum) {
     ///
     /// 先归一化掉查询串与尾斜杠，调用方可以直接传原样 URI path。
     ///
-    /// 所有权：Gemini 形状携带的模型名复制进 `allocator`；用 [`RequestPath.deinit`]
-    /// 释放（Rust 侧 `Self` 拥有 `String`）。
+    /// 所有权：Gemini 形状携带的模型名复制进 `allocator`，用 [`RequestPath.deinit`]
+    /// 释放。
     pub fn parse(allocator: Allocator, raw_path: []const u8) Allocator.Error!RequestPath {
         const path = if (std.mem.indexOfScalar(u8, raw_path, '?')) |index| raw_path[0..index] else raw_path;
 

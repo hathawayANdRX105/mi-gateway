@@ -1,9 +1,9 @@
 //! 链装配：先选择预设，再进行组合。
 //!
-//! `crates/gateway-facade/src/builder.rs` 的移植。构建器负责装配
-//! *策略* —— 链顺序、哪些实例必须共享、插入点 —— 不负责请求路径行为。
+//! 构建器负责装配*策略* —— 链顺序、哪些实例必须共享、插入点 —— 不负责
+//! 请求路径行为。
 //!
-//! 工作拆分方式与上游一致：[`buildSignals`] 构建分派侧状态，其实例必须
+//! 工作拆分：[`buildSignals`] 构建分派侧状态，其实例必须
 //! *共享*才能保持一致；[`preset.buildGateChain`] 装配门禁，[`build`] 将它们
 //! 排序并交出句柄。
 
@@ -244,6 +244,7 @@ pub const GatewayBuilder = struct {
             .user_snapshot = self.ctx.components.state.user_snapshot,
             .pricing_snapshot = self.ctx.components.state.pricing_snapshot,
             .quota_snapshot = self.ctx.components.state.quota_snapshot,
+            .grant_snapshot = self.ctx.components.state.grant_snapshot,
             .ledger = self.ctx.components.ledger,
         };
     }

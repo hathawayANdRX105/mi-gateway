@@ -158,6 +158,7 @@ pub const ForwardStream = struct {
             freeOwned(self.allocator, self.scanner.group);
             freeOwned(self.allocator, self.scanner.channel_key);
             freeOwned(self.allocator, self.scanner.route_unit_key);
+            freeOwned(self.allocator, self.scanner.grant_key);
             freeOwned(self.allocator, self.scanner.public_model);
             freeOwned(self.allocator, self.scanner.upstream_model);
         }

@@ -39,7 +39,7 @@ pub const ModelGate = struct {
     }
 };
 
-/// 只负责解析模型的闸门：不跑认证的装配（facade 的 `Shape::Open`）仍需在转发前
+/// 只负责解析模型的闸门：不跑认证的装配（`Shape.open` 形态）仍需在转发前
 /// 拿到 `requested_model`，所以解析必须能脱离 token 表达。它只执行
 /// `ensureModelParsed` —— 无白名单、无 token 查询。
 pub const ModelParseGate = struct {
@@ -70,7 +70,7 @@ pub const BodyModel = struct {
 pub fn parseBodyModelInto(body: *const gateway_pipeline.BodySource, gate_ctx: *GateCtx) Allocator.Error!void {
     const bytes = switch (body.*) {
         .in_memory => |in_memory| in_memory,
-        // 磁盘 body 尚未解析（与 Rust 一致）
+        // 磁盘 body 尚未解析
         .on_disk => return,
     };
     var document = std.json.parseFromSlice(std.json.Value, gate_ctx.allocator, bytes, .{}) catch return;
@@ -80,7 +80,7 @@ pub fn parseBodyModelInto(body: *const gateway_pipeline.BodySource, gate_ctx: *G
         else => return, // 非 JSON 对象 → 跳过
     };
 
-    // serde 语义：任一目标字段类型不对 → 整个 body 解析失败 → 跳过。
+    // 任一目标字段类型不对 → 整个 body 解析失败 → 跳过。
     if (object.get("model")) |value| {
         if (value != .string) return;
     }

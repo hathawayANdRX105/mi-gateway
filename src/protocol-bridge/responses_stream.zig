@@ -53,7 +53,7 @@ const ToolState = struct {
 /// 响应 id 只需要在本进程内唯一，因此用序号 + 实例地址播种 PRNG。
 var id_sequence = std.atomic.Value(u64).init(0);
 
-/// Rust 侧是 uuid v4 的 simple 形式：`resp_` + 32 位小写十六进制。
+/// 格式为 uuid v4 的 simple 形式：`resp_` + 32 位小写十六进制。
 fn generatedId(allocator: Allocator, seed_address: usize) Allocator.Error![]const u8 {
     const seed = id_sequence.fetchAdd(1, .monotonic) ^ @as(u64, @truncate(seed_address));
     var prng = std.Random.DefaultPrng.init(seed);
@@ -72,7 +72,7 @@ fn setOwned(allocator: Allocator, target: *[]const u8, value: []const u8) Alloca
     target.* = copy;
 }
 
-/// 收尾时待写入最终快照的条目；按 IR 索引排序（Rust `output.sort_by_key`）。
+/// 收尾时待写入最终快照的条目；按 IR 索引排序。
 const ClosedItem = struct {
     index: u32,
     value: Value,
@@ -100,7 +100,7 @@ fn toolItemAddedFrame(allocator: Allocator, entry: *const ToolState) Allocator.E
 
 /// 工具条目的收尾帧：`arguments.done` + `output_item.done`。
 ///
-/// 注意 `output_index` 取的是 IR 索引 `index`（与 Rust 侧一致）：收尾帧沿用事件流的
+/// 注意 `output_index` 取的是 IR 索引 `index`：收尾帧沿用事件流的
 /// 索引命名空间，而打开帧用的是本格式分配的条目序号。
 fn closeToolItem(
     allocator: Allocator,
@@ -538,7 +538,7 @@ pub const ResponsesStreamEncoder = struct {
         return self.finishStream(allocator, .stop);
     }
 
-    /// Rust 侧沿用 trait 默认空操作：Responses 的终止帧是 `response.completed`，由
+    /// 本方法是空操作：Responses 的终止帧是 `response.completed`，由
     /// `encodeEvent(MessageStop)` / `finish()` 处理；源协议的 `[DONE]` 恰恰要靠
     /// `finish()` 补出收尾帧，所以这里不能提前置 finished。
     pub fn markDone(_: *ResponsesStreamEncoder) void {}

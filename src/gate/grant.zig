@@ -1,8 +1,8 @@
 //! `grant` — 权益闸门：在组模型闸门之后做覆盖判定。
 //!
 //! 候选 = 未过期权益（目录只投影存活行）且 Access 命中本次模型 →
-//! priority 最高、平级最近发放；命中预算耗尽的候选降级到下一条；
-//! 全部耗尽返回 402（insufficient_quota）。
+//! priority 最高、平级最近发放；命中后若预算耗尽直接返回 402
+//! （insufficient_quota），不降级到下一条。
 //!
 //! 未命中任何候选 = 不拦截，请求继续走原有 Group 路径（新旧双读）。
 
@@ -40,7 +40,8 @@ pub const GrantGate = struct {
 
         switch (lease.value.resolve(user_key, found.model)) {
             .found => |grant| {
-                gate_ctx.grant_key = grant.key;
+                // 快照租约释放后 grant.key 可能失效，取得一份所有权。
+                gate_ctx.grant_key = try gate_ctx.allocator.dupe(u8, grant.key);
                 gate_ctx.grant_price = grant.price;
                 gate_ctx.grant_multiplier = grant.multiplier;
                 return null;

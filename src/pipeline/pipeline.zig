@@ -362,7 +362,7 @@ const test_pipeline_tests_pipeline = struct {
         try std_ct.testing.expectEqual(@as(u32, 2), calls.load(.monotonic));
     }
 
-    // Stream 与 Rust 的三态流水线一样，是终止性结果。
+    // Stream 是终止性结果，立即结束阶段链。
     test "Pipeline 流式结果立即终止阶段链" {
         var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
         defer arena.deinit();

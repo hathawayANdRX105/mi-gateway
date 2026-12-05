@@ -1,7 +1,7 @@
 //! 单格式双向编解码器 —— 两跳翻译抽象。
 //!
-//! 每种格式只与本 crate 的提供方无关 IR（[`ir`]）互转；注册表把 `src → dst` 拆成
-//! 固定两跳 `src.decode → IR → dst.encode`。增加一种格式只需实现一个 trait，复杂度
+//! 每种格式只与提供方无关的 IR（[`ir`]）互转；注册表把 `src → dst` 拆成
+//! 固定两跳 `src.decode → IR → dst.encode`。增加一种格式只需实现一个接口，复杂度
 //! 从 N×M 降到 N+M。
 //!
 //! ## 无状态解码 / 有状态编码
@@ -10,7 +10,7 @@
 //! 是 1:1 映射，不需要跨事件状态；真正需要逐流状态的是**编码侧** —— Claude/Responses
 //! 输出必须按块索引补 `content_block_start` / `output_item.added` 边界帧，并把 IR 的
 //! `tool_call_delta` 片段累积成完整 JSON。因此只有 [`FormatCodec.streamEncoder`] 返回的
-//! [`StreamEncoder`] 持有 `&mut self` 状态，而 [`FormatCodec.decodeEvent`] 保持无状态。
+//! [`StreamEncoder`] 持有可变状态（`*self`），而 [`FormatCodec.decodeEvent`] 保持无状态。
 //!
 //! 分帧不是编解码器的职责：`decodeEvent` 消费一个完整 SSE 帧的 data 载荷，跨块的
 //! 行重组属于管线层共享扫描器（见 [`sse`]）。
@@ -54,8 +54,8 @@ fn StreamEncoderImpl(comptime T: type) type {
 /// 生命周期：逐事件调用 `encodeEvent`，流结束时调用一次 `finish`（发出块结束/收尾帧）。
 /// 同一流的调用共享状态；两条流必须各自取 `streamEncoder()`，状态绝不串流。
 ///
-/// 所有权：编码器实例由 `streamEncoder()` 分配，调用方必须调用 [`StreamEncoder.deinit`]
-/// 释放（对应 Rust 的 `Box<dyn StreamEncoder>` drop）。
+/// 所有权：编码器实例由 `streamEncoder()` 分配，调用方必须调用
+/// [`StreamEncoder.deinit`] 释放。
 pub const StreamEncoder = struct {
     context: *anyopaque,
     vtable: *const Vtable,
@@ -141,10 +141,10 @@ fn FormatCodecImpl(comptime T: type) type {
     };
 }
 
-/// 单格式编解码器：本格式 ↔ IR 双向。增加一种格式 = 实现这一个 trait。
+/// 单格式编解码器：本格式 ↔ IR 双向。增加一种格式 = 实现这一个接口。
 ///
 /// 每个方法的另一侧都是 IR：`decode*` 把本格式字节解析成 IR，`encode*` 把 IR 渲染成
-/// 本格式字节。一个 trait 覆盖请求与响应两个方向；旧实现按方向拆成不同编解码器，
+/// 本格式字节。一个接口覆盖请求与响应两个方向；旧实现按方向拆成不同编解码器，
 /// 把方向编码进 `(source, target)` 对，用请求方向的编解码器处理响应正是 G1 记录的
 /// 502 根因。
 pub const FormatCodec = struct {
@@ -261,7 +261,7 @@ pub const FormatRegistry = struct {
     /// 两跳：源格式请求体 → IR → 目标格式请求体。`src == dst` 或任一侧为
     /// [`Protocol.Passthrough`] 时**零转换透传**（字节原样返回，不解析）。
     ///
-    /// 返回值可能借用 `body`（透传路径），也可能由 `allocator` 新分配（转换路径）。
+    /// 返回值可能引用 `body`（透传路径），也可能由 `allocator` 新分配（转换路径）。
     pub fn translateRequest(self: *const FormatRegistry, allocator: Allocator, src: Protocol, dst: Protocol, body: []const u8) anyerror![]const u8 {
         if (isPassthrough(src, dst)) return body;
 

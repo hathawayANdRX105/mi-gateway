@@ -8,11 +8,11 @@
 //! 至多让这一个请求走旧出口），换来无锁读路径。强一致需要读写锁和每请求争用，
 //! 不值得。
 //!
-//! Rust 侧用 `ArcSwap<HashMap<String, Vec<Arc<ProxyNode>>>>`；Zig 0.17 没有
-//! 等价物，因此这里用「原子指针 + 引用计数」实现同样的语义：索引与节点都是
-//! 引用计数对象，`install` 交换指针并释放旧索引的引用，读者先 `retain` 再读取。
+//! Zig 0.17 std 没有等价的并发映射原语，因此这里用「原子指针 + 引用计数」：
+//! 索引与节点都是引用计数对象，`install` 交换指针并释放旧索引的引用，
+//! 读者先 `retain` 再读取。
 //!
-//! 快照类型本身是词汇，住在 `gateway_core::proxy::pool`，此处重导出。
+//! 快照类型本身是词汇，住在 src/core/proxy/pool.zig，此处重导出。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -21,7 +21,7 @@ const gateway_core = @import("gateway_core");
 pub const ProxyNode = gateway_core.proxy.node.ProxyNode;
 pub const ProxySnapshot = gateway_core.proxy.pool.ProxySnapshot;
 
-/// 一个共享节点（Rust `Arc<ProxyNode>` 的对应物）。
+/// 一个共享节点（引用计数）。
 ///
 /// 同一节点绑定多个 channel 时，各 bucket 持有同一 `*NodeRef` 的引用；节点在
 /// 最后一个引用释放时连同其字符串一起销毁。
@@ -91,9 +91,8 @@ const Index = struct {
 pub const ProxyPool = struct {
     allocator: Allocator,
     io: std.Io,
-    /// 保护 `index` 的 load+retain 与 swap：Zig 没有 ArcSwap 的 hazard pointer，
-    /// 引用计数只有在「取引用」与「替换指针」互斥时才安全。读路径仍只在取
-    /// 快照的瞬间持锁，之后无锁。
+    /// 保护 `index` 的 load+retain 与 swap：引用计数只有在「取引用」与
+    /// 「替换指针」互斥时才安全。读路径仍只在取快照的瞬间持锁，之后无锁。
     mutex: std.Io.Mutex = .init,
     index: std.atomic.Value(*Index),
 
@@ -126,7 +125,7 @@ pub const ProxyPool = struct {
 
     /// 整体替换快照：重建 channel 索引。
     ///
-    /// 接管 `snapshot` 的所有权（Rust 侧按值传入 `Vec<ProxyNode>`）。分配失败时
+    /// 接管 `snapshot` 的所有权。分配失败时
     /// 保留旧索引并释放快照——安装是管理面操作，不能让一次 OOM 使进程崩溃。
     pub fn install(self: *ProxyPool, snapshot: ProxySnapshot) void {
         // `buildIndex` 接管快照所有权；失败时它已释放全部节点，不能再释放一次。
@@ -179,7 +178,7 @@ pub const ProxyPool = struct {
     ///
     /// 索引是 `channel_key → 节点列表`，绑定多个 channel 的节点会作为同一个
     /// `*NodeRef` 出现在多个桶里。探测与状态导出需要节点**集合**，因此按 id 去重
-    /// （`AutoHashMap(i64, void)`），与 Rust 的 `HashSet<i64>` 语义一致。
+    /// （`AutoHashMap(i64, void)`）。
     pub fn allNodes(self: *ProxyPool, allocator: Allocator) Allocator.Error![]*NodeRef {
         const index = self.loadIndex();
         defer index.release();
@@ -238,7 +237,7 @@ fn buildIndex(allocator: Allocator, snapshot: ProxySnapshot) Allocator.Error!*In
         }
     }
 
-    // 第二遍：分配桶与精确大小的节点数组（key 复制一份，索引不再借用快照内存）。
+    // 第二遍：分配桶与精确大小的节点数组（key 复制一份，索引不再引用快照内存）。
     const buckets = try allocator.alloc(Bucket, counts.count());
     var buckets_filled: usize = 0;
     errdefer {

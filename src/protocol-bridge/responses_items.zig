@@ -1,7 +1,7 @@
 //! `responses_items` —— Responses 请求 / 响应 / 流式三侧共享的 wire 条目 DTO
 //! （`responses` 编解码器的内部组成部分）。
 //!
-//! 每个 wire 键对应一个字段（本 crate 的 `wire` DTO 模式）；敌意载荷经
+//! 每个 wire 键对应一个字段（本模块的 `wire` DTO 模式）；敌意载荷经
 //! [`codec_kit`] 的宽松读取降级，逃生舱形状先捕获**原始 JSON**，重发时逐字节保真，
 //! 绝不重新序列化。
 //!
@@ -19,12 +19,12 @@ fn eq(left: []const u8, right: []const u8) bool {
     return std.mem.eql(u8, left, right);
 }
 
-/// `json!({})` 的等价物：空 JSON 对象。
+/// 空 JSON 对象。
 fn emptyObjectValue() Value {
     return .{ .object = ObjectMap.empty };
 }
 
-/// 单元素块切片（Rust `vec![block]` 的等价物）。
+/// 只含一个块的切片。
 fn singleBlock(allocator: Allocator, block: ir.ContentBlock) Allocator.Error![]const ir.ContentBlock {
     const blocks = try allocator.alloc(ir.ContentBlock, 1);
     blocks[0] = block;
@@ -58,8 +58,8 @@ fn toolUse(
     } };
 }
 
-/// `input` 消息内容：纯字符串或 part 数组；其他形状视为无内容（两个 untagged 分支
-/// 都失败 → 外层宽松读取 → `None`）。
+/// `input` 消息内容：纯字符串或 part 数组；其他形状视为无内容（两种形状分支
+/// 都失败 → 外层宽松读取 → null）。
 const InputContent = union(enum) {
     text: []const u8,
     parts: []const Value,

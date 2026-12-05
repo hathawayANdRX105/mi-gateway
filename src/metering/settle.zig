@@ -3,7 +3,7 @@
 //! 非流式响应体的 `finish_reason` / `usage` 提取现在住在 [`usage`]
 //! （`extractFinishReason` / `extractUsage`）；本文件只保留 [`settleEvent`]。
 //!
-//! 调用方：`gateway_forward` 的结算点 —— 流式路径的 `stream::finish` 与非流式
+//! 调用方：`gateway_forward` 的结算点 —— 流式路径的 `stream.finish` 与非流式
 //! 成功/失败出口上的 stage telemetry 钩子。sink 持久化事件（并赋值记录身份：sync
 //! key / 版本 / origin / 时间）；observe 直接从存储表聚合，不阻塞转发。
 
@@ -33,7 +33,7 @@ const scanner = @import("scanner.zig");
 /// 记录身份（去重键 / schema 版本 / origin / 时间戳）**不**在这里赋值：sink 实现
 /// 在持久化时赋值，唯一性与去重属于事件消费方。
 ///
-/// `allocator` 拥有返回事件里的全部字符串（Rust 的 `String` 分配在此显式化），
+/// `allocator` 拥有返回事件里的全部字符串（所有权显式交给调用方），
 /// 调用方用 [`UsageEvent.deinit`] 释放。
 pub fn settleEvent(
     allocator: Allocator,
@@ -148,7 +148,7 @@ const test_metering_tests_settle_group = struct {
 
     /// 内存 sink mock（与应用侧实现同形状）：可以收集结算产物。
     ///
-    /// `submit` 拿到的是借用事件：mock 深拷贝并拥有副本，调用方随后仍释放自己的事件。
+    /// `submit` 拿到的事件不持有所有权：mock 深拷贝并拥有副本，调用方随后仍释放自己的事件。
     const VecSink = struct {
         allocator: std_ct.mem.Allocator,
         events: std_ct.ArrayList(UsageEvent) = .empty,

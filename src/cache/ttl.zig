@@ -13,10 +13,8 @@
 //! - **TTL**是值的新鲜度契约，不是驱逐策略：过期条目会在读取时
 //!   （每次命中前检查）和维护巡检时被回收，因此绝不会返回陈旧值。
 //!
-//! Rust 原实现封装 `moka::sync::Cache`。Zig 0.17 没有等价的
-//! 并发映射（也没有 `std.Thread.Mutex`），因此该存储由侵入式
-//! LRU 链表和受 `std.Io.Mutex` 保护的哈希表组成。这是
-//! 语言/运行时要求的替换：可观察契约（容量上限、
+//! 该存储由侵入式 LRU 链表和受 `std.Io.Mutex` 保护的哈希表组成
+//! （Zig 0.17 std 无并发映射原语）。可观察契约（容量上限、
 //! LRU 驱逐顺序、TTL/空闲新鲜度、命中/未命中计数器）保持不变。
 
 const std = @import("std");
@@ -251,7 +249,7 @@ pub fn TtlCache(comptime K: type, comptime V: type) type {
         /// 查询一个条目：已过期 / 不存在 → `null`。累计命中/未命中次数。
         ///
         /// 自有值设计：值会被复制，因此调用方无法跨 await 点
-        /// 持有指向映射内部的借用。
+        /// 持有指向映射内部的引用。
         pub fn get(self: *Self, key: *const K) LookupValue {
             self.mutex.lockUncancelable(self.io);
             defer self.mutex.unlock(self.io);
@@ -284,7 +282,7 @@ pub fn TtlCache(comptime K: type, comptime V: type) type {
         /// 其 TTL（从插入时开始计时），滑动过期或写入时过期
         /// 由此表达。
         ///
-        /// 键会像 Rust 的 `K: Clone` 输入一样被复制；调用方保留
+        /// 键会被复制；调用方保留
         /// 原键的所有权。`value` 会被消费，发生错误时也会被释放。
         pub fn insert(self: *Self, key: K, value: V) std.mem.Allocator.Error!void {
             errdefer freeValue(self.gpa, value);

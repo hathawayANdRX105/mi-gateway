@@ -1,17 +1,16 @@
 //! `error` — 拒绝原因 + [OI] 风格 4xx 响应体。
 //!
-//! Rust 侧是 `enum Rejection`（`thiserror::Display`）+ `rejection_to_response`
-//! （axum `IntoResponse`）。Zig 侧把状态码 / 错误码 / 消息拆成 `status`、`code`、
-//! `message` 三个方法，`rejectionToResponse` 组装与 Rust 同形的 JSON 错误体：
+//! 状态码 / 错误码 / 消息拆成 `status`、`code`、`message` 三个方法，
+//! `rejectionToResponse` 组装如下 JSON 错误体：
 //!
 //! ```json
 //! {"error": {"code": "model_forbidden", "message": "model forbidden: gpt-4"}}
 //! ```
 //!
-//! 消息文本逐字对齐 Rust `Display`，客户端与测试按它定位问题（`group` / `model`
+//! 消息文本逐字固定，客户端与测试按它定位问题（`group` / `model`
 //! 等上下文必须出现在消息里）。
 //!
-//! 变体命名：Rust 的 CamelCase 变体在 Zig 用 snake_case 标签（语言惯例），一对一
+//! 变体命名：变体标签一律 snake_case（语言惯例），一对一
 //! 映射见每个变体的注释。
 
 const std = @import("std");
@@ -52,7 +51,7 @@ pub const Rejection = union(enum) {
     pub const InsufficientQuota = struct { remaining: i64, cost: i64 };
     pub const ModelForbidden = struct { model: []const u8 };
 
-    /// HTTP 状态码 —— 与 Rust `rejection_to_response` 的固定映射一致。
+    /// HTTP 状态码 —— 固定映射。
     pub fn status(self: Rejection) u16 {
         return switch (self) {
             .invalid_api_key,
@@ -60,7 +59,8 @@ pub const Rejection = union(enum) {
             .user_not_found,
             .token_auth_version_mismatch,
             => 401,
-            .user_disabled, .ip_not_allowed, .model_forbidden, .auth_skipped => 500,
+            .user_disabled, .ip_not_allowed, .model_forbidden => 403,
+            .auth_skipped => 500,
             .insufficient_quota => 402,
             .rate_limited,
             .graylisted,
@@ -71,7 +71,7 @@ pub const Rejection = union(enum) {
         };
     }
 
-    /// 机器可读错误码 —— 与 Rust 侧字符串常量逐字一致。
+    /// 机器可读错误码 —— 逐字固定的字符串常量。
     pub fn code(self: Rejection) []const u8 {
         return switch (self) {
             .invalid_api_key => "invalid_api_key",
@@ -91,7 +91,7 @@ pub const Rejection = union(enum) {
         };
     }
 
-    /// 人类可读消息（Rust `Display` 的逐字对应物）。
+    /// 人类可读消息。
     ///
     /// 总是返回新分配的内存，调用方统一 `free`（错误路径不在热路径上，一致性优先
     /// 于省一次分配）。
@@ -131,7 +131,7 @@ const RejectionJsonEnvelope = struct {
     },
 };
 
-/// 拒绝原因 → HTTP 响应（`axum::response::Response` 的对应物）。
+/// 拒绝原因 → HTTP 响应。
 ///
 /// 响应体与头部由 `allocator` 拥有；调用方在消费完响应后释放（`Response.deinit`
 /// 只释放流式 body，缓冲 body 与 header 由请求所有者释放）。

@@ -1,7 +1,7 @@
 //! 渠道记录 —— 上游渠道、渠道级设置与凭据。
 //!
 //! `ChannelSettings` 把原始 settings 袋子里的已知键提升为类型化字段；其余键
-//! 原样保存在 `extra` 里并能无损往返（对应 Rust 侧 serde 的 `flatten` 逃生口）。
+//! 原样保存在 `extra` 里并能无损往返（未知键的逃生口）。
 //! 已知键类型错误时拒绝加载并点名出错的键；未知键不阻断加载。
 
 const std = @import("std");
@@ -176,8 +176,8 @@ pub const ChannelSettings = struct {
     /// 把原始 settings 袋子解析为类型化设置。已知键类型错误时拒绝并点名该键；
     /// 未知键保留在 `extra` 里。
     ///
-    /// Rust 侧签名是 `from_value(Value) -> Result<Self, String>`；Zig 没有带负载的
-    /// error，所以失败以 [`records.ParseFailure`] 值返回（消息保真）。
+    /// Zig 的 error 不携带负载，所以失败以 [`records.ParseFailure`] 值返回
+    /// （消息保真）。
     pub fn fromValue(
         allocator: Allocator,
         value: std.json.Value,
@@ -270,7 +270,7 @@ pub const ChannelSettings = struct {
         return .{ .value = settings };
     }
 
-    /// 便捷入口：从 settings JSON 文本解析（对应 serde 的 `from_str`）。
+    /// 便捷入口：从 settings JSON 文本解析。
     pub fn fromJson(
         allocator: Allocator,
         text: []const u8,
@@ -290,8 +290,7 @@ pub const ChannelSettings = struct {
     /// 加载期不变量：`priority` 非负、`context_window` 在文档上界内。
     /// 拒绝记录而不是静默截断。
     ///
-    /// Rust 返回 `Result<(), String>`；这里成功返回 null，失败返回调用方负责释放的
-    /// 原因文本。
+    /// 成功返回 null，失败返回调用方负责释放的原因文本。
     pub fn validate(self: *const ChannelSettings, allocator: Allocator) Allocator.Error!?[]u8 {
         if (self.priority < 0) {
             return try std.fmt.allocPrint(
@@ -711,8 +710,6 @@ const test_core_tests_channel_settings = struct {
     // 旧 settings JSON 是任意键的袋子；已知键被提升为带文档默认值的类型化字段，
     // 其余落进 `extra`。目录加载拒绝负 `priority` 与超限 `context_window`，而不是
     // 静默截断。
-    //
-    // 每个测试的用途 / 场景 / 验收与 Rust 侧注解除逐条对应。
 
     const std_ct = @import("std");
 
