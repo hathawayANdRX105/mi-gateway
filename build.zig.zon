@@ -19,7 +19,6 @@
         "build.zig.zon",
         "src",
         "tests",
-        "README.md",
         "AGENTS.md",
     },
 }
