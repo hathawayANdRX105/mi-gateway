@@ -47,4 +47,8 @@ pub const validateResolved = ssrf.validateResolved;
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(node.test_node_tests_socks5_reply);
+    std.testing.refAllDecls(ssrf.test_ssrf_tests_check_ip);
 }

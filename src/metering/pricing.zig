@@ -112,8 +112,8 @@ pub const ConfigPriceTable = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/pricing.zig 的就地测试 ----
-const test_metering_tests_pricing = struct {
-    // pricing 测试 —— 验证成本计算（`tests/pricing.rs` 的逐项平移）。
+pub const test_metering_tests_pricing = struct {
+    // pricing 测试 —— 验证成本计算。
 
     const std_ct = @import("std");
 
@@ -233,7 +233,7 @@ const test_metering_tests_pricing = struct {
 
     // 边界：浮点 → i64 对超范围值**饱和**、对 NaN 给 0；显式分支必须复现这一语义
     // （价格/组倍率是配置输入，可能被写成极端值）。
-    test "价格转换的饱和行为与 Rust `as i64` 一致" {
+    test "价格转换的饱和行为：越界饱和、NaN 归零" {
         const price = ModelPrice{
             .input = std_ct.math.floatMax(f64),
             .output = 0.0,
@@ -247,6 +247,3 @@ const test_metering_tests_pricing = struct {
         try std_ct.testing.expectEqual(@as(i64, 0), metering.pricing.priceOf(counts, &price, std_ct.math.nan(f64)));
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_pricing);
-}

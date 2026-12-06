@@ -287,7 +287,7 @@ pub fn runRetryLoop(
     defer failover.deinit();
     var last_switchable: ?AttemptSummary = null;
     // 暂存候选是深拷贝，任何未移交的都在退出时释放：覆盖、清空、失败返回、
-    // 以及中途 `try` 出错都由这一处兜底（成功返回先 `takeLastSwitchable` 移交所有权）。
+    // 以及中途 `try` 出错都由这一处兜底（成功返回先 `takeLastSwitchable` 移交释放责任）。
     defer clearLastSwitchable(allocator, &last_switchable);
     var budget = RetryBudget{ .total_ms = policy.total_budget_ms };
 
@@ -340,7 +340,7 @@ fn clearLastSwitchable(allocator: Allocator, last_switchable: *?AttemptSummary) 
     last_switchable.* = null;
 }
 
-/// 取走暂存候选的所有权（调用方负责 `deinit`）；没有暂存时返回 null。
+/// 取走暂存候选（调用方负责 `deinit`）；没有暂存时返回 null。
 fn takeLastSwitchable(last_switchable: *?AttemptSummary) ?AttemptSummary {
     const finished = last_switchable.* orelse return null;
     last_switchable.* = null;
@@ -432,7 +432,7 @@ fn budgetExhausted(
             else => 0,
         },
         // 这次探测性选择只是为了取回冷却信息；拿到的候选不参与本次请求，
-        // 所有权归本函数，必须立即释放，否则整份深拷贝泄漏。
+        // 由本函数负责释放，必须立即释放，否则整份深拷贝泄漏。
         .candidate => |candidate| probe: {
             var dropped = candidate;
             dropped.deinit(allocator);
@@ -454,7 +454,7 @@ pub const RetryLoop = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/budget.zig ----
-const test_dispatch_tests_budget = struct {
+pub const test_dispatch_tests_budget = struct {
     // 故障转移时间累计器（`runRetryLoop`）的行为测试。
     //
     // 预算语义：总预算只累计[失败尝试延迟] +
@@ -925,12 +925,9 @@ const test_dispatch_tests_budget = struct {
         try std_ct.testing.expectEqual(@as(u64, 0), fake.cooled_ms.load(.seq_cst));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_budget);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/channel_downgrade.zig ----
-const test_dispatch_tests_channel_downgrade = struct {
+pub const test_dispatch_tests_channel_downgrade = struct {
     // P1-B 渠道级 4xx 降级 —— `runRetryLoop`
     // 的循环决策契约。
     //
@@ -1243,12 +1240,9 @@ const test_dispatch_tests_channel_downgrade = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_channel_downgrade);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch.zig ----
-const test_dispatch_tests_dispatch = struct {
+pub const test_dispatch_tests_dispatch = struct {
     // 针对调度 health_ct 表、全局 P2C 选择、故障转移预算、候选解析、
     // 调度器与调度阶段的行为测试。
 
@@ -1713,12 +1707,9 @@ const test_dispatch_tests_dispatch = struct {
         try std_ct.testing.expectEqualStrings(first.unit.meta.key, failover.exclude()[0]);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/retry_policy.zig ----
-const test_dispatch_tests_retry_policy = struct {
+pub const test_dispatch_tests_retry_policy = struct {
     // 按模型查询重试策略：精确的逐模型条目优先，未知
     // 模型回退到默认策略。
 
@@ -1749,13 +1740,10 @@ const test_dispatch_tests_retry_policy = struct {
         try std_ct.testing.expectEqual(@as(u64, 45_000), fallback.total_budget_ms);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_retry_policy);
-}
 
-// ---- 新增：`runRetryLoop`/`budgetExhausted` 候选所有权的非 arena 回归 ----
-const test_dispatch_tests_retry_ownership = struct {
-    // `last_switchable` 与 `budgetExhausted` 的候选所有权回归：全部使用
+// ---- 新增：`runRetryLoop`/`budgetExhausted` 候选释放责任的非 arena 回归 ----
+pub const test_dispatch_tests_retry_ownership = struct {
+    // `last_switchable` 与 `budgetExhausted` 的候选释放责任回归：全部使用
     // `std.testing.allocator`（非 arena），任何未释放的候选深拷贝都会让测试失败。
 
     const std_ct = @import("std");
@@ -1998,6 +1986,3 @@ const test_dispatch_tests_retry_ownership = struct {
         try std_ct.testing.expect(result.failure == .budget_exhausted);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_retry_ownership);
-}

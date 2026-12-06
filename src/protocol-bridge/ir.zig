@@ -13,7 +13,7 @@
 //! 图像（[`ContentBlock.image`]）已建模；音频/文件等其他多模态块仍未建模，一律落入
 //! [`ContentBlock.unknown`]。
 //!
-//! ## 所有权
+//! ## 分配与释放
 //!
 //! 解码得到的所有字符串都由调用方提供的 allocator 持有；
 //! 编码只引用这些字符串。生产路径与测试都用 arena 分配器，逐字段释放不必要。
@@ -976,7 +976,7 @@ pub fn eventIndex(raw: ?i64) u32 {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/ir.zig ----
-const test_protocol_bridge_tests_ir = struct {
+pub const test_protocol_bridge_tests_ir = struct {
     // IR 模块行为测试：无损往返、逃生舱、`skip_serializing_if`、带标签形状。
 
     const std_ct = @import("std");
@@ -1191,6 +1191,3 @@ const test_protocol_bridge_tests_ir = struct {
         try testing.expectEqual(@as(i64, 3), valueInt(normal, "completion_tokens").?);
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_ir);
-}

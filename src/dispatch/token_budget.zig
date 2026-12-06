@@ -9,7 +9,7 @@
 //! ## 三个信号
 //!
 //! - `inflight`：每渠道估计的在飞 token（`preclaim` 加，`TokenHandle.deinit` /
-//!   `settleActual` 还），RAII 保证没有路径泄漏；
+//!   `settleActual` 还），`defer`/`errdefer` 保证没有路径泄漏；
 //! - `ema`：每渠道实测 completion 的指数移动平均（`settleActual` 以 α=0.3 校准），
 //!   初值 [`COMPLETION_EMA_INIT`]；
 //! - `caps`：每渠道 token 上限（TPM），`0` = 无限（与渠道并发上限同一装配约定）；
@@ -19,7 +19,7 @@
 //! 线程；时钟与 `ratelimit` 一致（默认墙钟，测试用 `initWithClock` 注入确定性毫秒）。
 //!
 //! 热路径避免克隆共享状态：`preclaim` / `inflight` / `load` 走表项 + 原子读；
-//! RAII 句柄只持有指向共享计数器的指针（对应 `OwnedSemaphorePermit`）。
+//! 句柄只持有指向共享计数器的指针（对应 `OwnedSemaphorePermit`）。
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -46,7 +46,7 @@ pub const TokenBudgetState = struct {
     lock: gateway_core.gate.SpinLock = .{},
     /// `channel_key` → token 上限（TPM）。`0` 不注册；未注册 = 无限。
     caps: std.StringHashMapUnmanaged(u64) = .empty,
-    /// `channel_key` → 估计在飞 token（指针共享，RAII 句柄可从别处归还）。
+    /// `channel_key` → 估计在飞 token（指针共享，句柄可从别处归还）。
     inflight_map: std.StringHashMapUnmanaged(*std.atomic.Value(u64)) = .empty,
     /// `channel_key` → 实测 completion EMA（初值 [`COMPLETION_EMA_INIT`]）。
     ema: std.StringHashMapUnmanaged(*std.atomic.Value(u64)) = .empty,
@@ -120,7 +120,7 @@ pub const TokenBudgetState = struct {
             return;
         }
         // 先 dupe 出表拥有的键，再插入：若先 getOrPut 后 dupe，dupe 失败会在表里
-        // 留下指向调用方内存的借用键。
+        // 留下指向调用方内存的引用键。
         const owned = try self.allocator.dupe(u8, channel_key);
         errdefer self.allocator.free(owned);
         try self.caps.put(self.allocator, owned, capacity);
@@ -185,7 +185,7 @@ pub const TokenBudgetState = struct {
         return self.window.recordWeighted(channel_key, spec, tokens, self.clock.nowMs());
     }
 
-    /// 预占该渠道的估计在飞 token 并返回 RAII 句柄。句柄释放时归还“当前持有”的量
+    /// 预占该渠道的估计在飞 token 并返回预占句柄。句柄释放时归还“当前持有”的量
     /// （未结算 = 估计值，结算后 = 实测总量）；没有路径泄漏。
     pub fn preclaim(self: *TokenBudgetState, channel_key: []const u8, est_tokens: u64) Allocator.Error!TokenHandle {
         self.lock.lock();
@@ -228,7 +228,7 @@ pub const TokenBudgetState = struct {
     }
 };
 
-/// 在飞 token 预占句柄（RAII）。
+/// 在飞 token 预占句柄。
 ///
 /// - `preclaim` 时 `held = est`；释放句柄时从渠道在飞计数中减去 `est`；
 /// - 中途 `settleActual` 提交实测总量后 `held = actual_total`，且在飞增量已双向
@@ -286,7 +286,7 @@ pub const TokenHandle = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/token_budget.zig ----
-const test_dispatch_tests_token_budget = struct {
+pub const test_dispatch_tests_token_budget = struct {
     // token 预占、实测结算、EMA、滑动窗口与并发测试。
 
     const std_ct = @import("std");
@@ -392,6 +392,3 @@ const test_dispatch_tests_token_budget = struct {
         try std_ct.testing.expectEqual(@as(u64, 0), state.inflight("ch"));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_token_budget);
-}

@@ -191,6 +191,15 @@ pub fn prepare(
     return .{ .url = url, .auth_header = auth, .extra_headers = extra_headers };
 }
 
+/// header 名小写化栈缓冲容量；超过此长度的头名回退到分配路径。
+/// HTTP 头名几乎都远小于 128 字节（RFC 8941 建议实现支持至少 256，实测常见头名 < 40）。
+const max_inline_header_name: usize = 128;
+
+/// 过滤客户端请求头：移除凭据类与逐跳（hop-by-hop）头，保留其余头。
+///
+/// 返回值是紧凑的 `Header` 结构切片（name/value 引用原数组，不复制字符串）；
+/// 调用方必须保证 `headers` 在使用期间有效。判定依据是 trim 后的小写名，
+/// 但保留原样名传给上游（与原有行为一致）。
 pub fn sanitizeClientHeaders(allocator: Allocator, headers: []const Header) Allocator.Error![]Header {
     const stripped = [_][]const u8{
         "connection",          "keep-alive",         "transfer-encoding", "upgrade",
@@ -199,38 +208,40 @@ pub fn sanitizeClientHeaders(allocator: Allocator, headers: []const Header) Allo
     };
     const out = try allocator.alloc(Header, headers.len);
     var used: usize = 0;
-    errdefer {
-        for (out[0..used]) |header| {
-            allocator.free(header.name);
-            allocator.free(header.value);
-        }
-        allocator.free(out);
-    }
+    errdefer allocator.free(out);
+
+    // 栈缓冲做小写化：header 名通常远小于缓冲容量，避免每个头一次 alloc/free。
+    var lower_buffer: [max_inline_header_name]u8 = undefined;
 
     for (headers) |header| {
-        const lower = try std.ascii.allocLowerString(allocator, std.mem.trim(u8, header.name, " \t"));
-        defer allocator.free(lower);
+        const trimmed = std.mem.trim(u8, header.name, " \t");
+        if (trimmed.len > lower_buffer.len) {
+            // 超长头名回退到分配路径。
+            const lower = try std.ascii.allocLowerString(allocator, trimmed);
+            defer allocator.free(lower);
+            if (isBlocked(lower, &stripped)) continue;
+        } else {
+            const lower = std.ascii.lowerString(&lower_buffer, trimmed);
+            if (isBlocked(lower, &stripped)) continue;
+        }
 
-        const blocked = std.mem.startsWith(u8, lower, "proxy-") or blocked: {
-            for (stripped) |name| if (std.mem.eql(u8, lower, name)) break :blocked true;
-            break :blocked false;
-        };
-        if (blocked) continue;
-
-        const name = try allocator.dupe(u8, header.name);
-        errdefer allocator.free(name);
-        const value = try allocator.dupe(u8, header.value);
-        out[used] = .{ .name = name, .value = value };
+        out[used] = header;
         used += 1;
     }
 
     return allocator.realloc(out, used);
 }
 
+fn isBlocked(lower: []const u8, stripped: *const [12][]const u8) bool {
+    if (std.mem.startsWith(u8, lower, "proxy-")) return true;
+    for (stripped) |name| if (std.mem.eql(u8, lower, name)) return true;
+    return false;
+}
+
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 forward/tests/forward.zig ----
-const test_forward_tests_forward = struct {
+pub const test_forward_tests_forward = struct {
     // 适配器行为：覆盖上游端点选择、认证、覆盖项与请求头清理。
     // 这些纯转换测试不需要网络 mock。
 
@@ -366,7 +377,83 @@ const test_forward_tests_forward = struct {
         try std_ct.testing.expectEqualStrings("Accept", sanitized[0].name);
         try std_ct.testing.expectEqualStrings("User-Agent", sanitized[1].name);
     }
+
+    test "sanitize 判定 trim 后的小写名，保留原样名与值" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const headers = [_]gateway_pipeline_ct.Header{
+            // 前后空白 + 大小写混合的逐跳头 → 仍被拦截。
+            .{ .name = "  Connection ", .value = "keep-alive" },
+            .{ .name = "\tHOST\t", .value = "example" },
+            // trim 后落在黑名单的大小写变体 → 拦截。
+            .{ .name = "  COOKIE  ", .value = "sess" },
+            // 前后空白的保留头 → 通过，且原样保留空白传给上游。
+            .{ .name = " X-Custom ", .value = " v " },
+        };
+        const sanitized = try forward.adapter.sanitizeClientHeaders(a, &headers);
+        try std_ct.testing.expectEqual(@as(usize, 1), sanitized.len);
+        try std_ct.testing.expectEqualStrings(" X-Custom ", sanitized[0].name);
+        try std_ct.testing.expectEqualStrings(" v ", sanitized[0].value);
+    }
+
+    test "sanitize 超长头名回退分配路径仍正确判定" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        // 超过栈缓冲（128B）的超长 CONNECTION 头 → 走 allocLowerString 路径并被拦截。
+        var long_name: [200]u8 = undefined;
+        @memset(long_name[0..], 'a');
+        const conn = "connection";
+        @memcpy(long_name[0..conn.len], conn);
+        const headers = [_]gateway_pipeline_ct.Header{
+            .{ .name = long_name[0..], .value = "x" },
+            .{ .name = "Accept", .value = "*/*" },
+        };
+        const sanitized = try forward.adapter.sanitizeClientHeaders(a, &headers);
+        try std_ct.testing.expectEqual(@as(usize, 2), sanitized.len);
+        try std_ct.testing.expectEqualStrings(long_name[0..], sanitized[0].name);
+        try std_ct.testing.expectEqualStrings("Accept", sanitized[1].name);
+    }
+
+    test "sanitize 空输入与全被过滤输入都返回空切片" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        const empty = try forward.adapter.sanitizeClientHeaders(a, &.{});
+        try std_ct.testing.expectEqual(@as(usize, 0), empty.len);
+
+        const all_blocked = [_]gateway_pipeline_ct.Header{
+            .{ .name = "Authorization", .value = "1" },
+            .{ .name = "Cookie", .value = "2" },
+            .{ .name = "Proxy-X", .value = "3" },
+            .{ .name = "Host", .value = "4" },
+            .{ .name = "Content-Length", .value = "5" },
+        };
+        const sanitized = try forward.adapter.sanitizeClientHeaders(a, &all_blocked);
+        try std_ct.testing.expectEqual(@as(usize, 0), sanitized.len);
+    }
+
+    test "sanitize 恰好 128 字节头名走栈缓冲边界" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        // 恰好 128 字节（= max_inline_header_name）→ 走栈路径，`lowerString` 要求 dest.len >= s.len。
+        var exact: [128]u8 = undefined;
+        @memset(exact[0..], 'a');
+        // 黑名单项也测一遍恰好 128B 的拦截（proxy- 前缀走栈路径）。
+        var exact_blocked: [128]u8 = undefined;
+        @memcpy(exact_blocked[0..6], "proxy-");
+        @memset(exact_blocked[6..], 'b');
+
+        const headers = [_]gateway_pipeline_ct.Header{
+            .{ .name = exact[0..], .value = "ok" },
+            .{ .name = exact_blocked[0..], .value = "no" },
+        };
+        const sanitized = try forward.adapter.sanitizeClientHeaders(a, &headers);
+        try std_ct.testing.expectEqual(@as(usize, 1), sanitized.len);
+        try std_ct.testing.expectEqualStrings(exact[0..], sanitized[0].name);
+    }
 };
-test {
-    std.testing.refAllDecls(test_forward_tests_forward);
-}

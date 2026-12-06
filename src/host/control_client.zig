@@ -5,8 +5,8 @@
 //! （`POST /api/gateway/usage`）。两个请求都用 `X-Gateway-Control-Token` 认证，
 //! 而不是用户 JWT —— 这是进程间服务凭据，不是用户凭据。
 //!
-//! 所有权：`Catalog` 拥有解析出的全部快照；`Client` 拥有自己的 URL/token 副本和
-//! `std.http.Client`；`UsageSink` 拥有有界队列与工作线程。所有 `deinit` 都按
+//! 释放责任：`Catalog` 负责释放解析出的全部快照；`Client` 负责释放自己的 URL/token 副本和
+//! `std.http.Client`；`UsageSink` 负责释放有界队列与工作线程。所有 `deinit` 都按
 //! “停止线程 → 排空/释放队列 → 释放连接池” 的顺序执行。
 
 const std = @import("std");
@@ -58,7 +58,7 @@ pub const Catalog = struct {
     }
 
     /// 从线上形状构造快照。渠道、路由单元、组、用户、token 与配额记录按值
-    /// 移入快照（只转移所有权，不深拷贝）；价格行体积小且构造独立，复制两份
+    /// 移入快照（只移动记录、不深拷贝）；价格行体积小且构造独立，复制两份
     /// 字符串后由 `wire` 统一释放原值。`wire` 的已移动切片会被缩短为空，
     /// 因此调用方随后的 `CatalogWire.deinit` 仍然安全。
     pub fn fromWire(allocator: Allocator, wire: *control_wire.CatalogWire) !Catalog {

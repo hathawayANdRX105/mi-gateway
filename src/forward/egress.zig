@@ -12,7 +12,7 @@ const gateway_pipeline = @import("gateway_pipeline");
 const Allocator = std.mem.Allocator;
 const Header = gateway_pipeline.Header;
 
-/// 上游响应。`body` 的所有权属于响应流，调用方用 `deinit` 关闭。
+/// 上游响应。`body` 由响应流负责分配，调用方用 `deinit` 关闭。
 pub const ForwardedResponse = struct {
     status: u16,
     content_type: []const u8,

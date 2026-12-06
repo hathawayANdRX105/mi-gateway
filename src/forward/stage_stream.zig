@@ -31,7 +31,7 @@ pub const ForwardStream = struct {
     scanner_closed: bool = false,
 
     /// 创建后接管上游 body；字符串复制失败时只关闭 body，不触碰调用方仍持有的
-    /// 并发许可和 token 句柄。全部成功后资源所有权才转移给返回的流。
+    /// 并发许可和 token 句柄。全部成功后释放责任才转移给返回的流。
     pub fn create(
         allocator: Allocator,
         inner: gateway_pipeline.ByteStream,

@@ -263,7 +263,7 @@ pub fn realtimeNanos() i128 {
 
 /// Zig 0.17 把阻塞/时钟原语移进 `std.Io`（需要 `Io` 参数）；闸门端口不带 `Io`，
 /// 因此与 `pipeline/ctx.zig` 的 `nowMs` 一致，直接走 `std.os.linux.clock_gettime`。
-/// 非 Linux 目标退化为 0（本移植只服务 Linux 数据面）。
+/// 非 Linux 目标退化为 0（数据面只服务 Linux）。
 fn clockNanos(clock_id: std.os.linux.CLOCK) i128 {
     if (comptime builtin.os.tag != .linux) return 0;
     var timestamp: std.os.linux.timespec = undefined;
@@ -274,10 +274,8 @@ fn clockNanos(clock_id: std.os.linux.CLOCK) i128 {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
-    //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -417,7 +415,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -483,8 +481,3 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expect(any.allows("2001:dead::1"));
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}
-
-// ---- 同文件测试，来源于 gate/tests/group_model.zig ----

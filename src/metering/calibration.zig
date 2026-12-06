@@ -481,8 +481,8 @@ pub fn global() ?*CalibrationLogHandle {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/calibration.zig 的就地测试 ----
-const test_metering_tests_calibration = struct {
-    // 校准日志 —— 估算 vs 上报 prompt 样本（`tests/calibration.rs` 的逐项平移）。
+pub const test_metering_tests_calibration = struct {
+    // 校准日志 —— 估算 vs 上报 prompt 样本。
     //
     // 目的：喂给 issue #20（权重表校准）的环有界校准日志 —— 部署在真实流量上累积样本，
     // 随后按报告里拟合的建议调整权重表。
@@ -696,7 +696,7 @@ const test_metering_tests_calibration = struct {
 
     // 线上序列化形状：字段名逐字沿用声明（snake_case），没有建议时
     // `suggested_weights` 为 JSON null。
-    test "报告按 Rust 字段名序列化" {
+    test "报告按声明字段名序列化" {
         const gpa = std_ct.testing.allocator;
         var log = CalibrationLog.init(std_ct.testing.io);
         _ = log.record(est(200, .{}), 100);
@@ -716,6 +716,3 @@ const test_metering_tests_calibration = struct {
         try std_ct.testing.expect(std_ct.mem.indexOf(u8, json, "\"fit_mean_abs_err_pct\"") != null);
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_calibration);
-}

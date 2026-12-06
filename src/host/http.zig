@@ -1,6 +1,6 @@
 //! 网关响应到共享 HTTP 传输的投影。
 //!
-//! 内嵌组合 handler 与独立 gateway 共用这一处，避免流式 body 的所有权
+//! 内嵌组合 handler 与独立 gateway 共用这一处，避免流式 body 的释放责任
 //! 转换出现第二份实现。
 
 const std = @import("std");
@@ -9,7 +9,7 @@ const http_serve = @import("http_serve");
 
 const Allocator = std.mem.Allocator;
 
-/// 把 `http_serve.Request` 交给已装配网关，并把响应体所有权交给传输层。
+/// 把 `http_serve.Request` 交给已装配网关，并把响应体的释放责任交给传输层。
 pub fn handleGateway(
     a: Allocator,
     gateway: *assembly.Gateway,
@@ -49,7 +49,7 @@ fn mapBody(a: Allocator, response: *assembly.Response) Allocator.Error!http_serv
         .stream => |stream| blk: {
             const adapter = try a.create(StreamAdapter);
             adapter.* = .{ .inner = stream };
-            // 所有权转交给传输层流；清空源字段，避免重复关闭。
+            // 释放责任转交给传输层流；清空源字段，避免重复关闭。
             response.body = .empty;
             break :blk .{ .stream = http_serve.ByteStream.from(StreamAdapter, adapter) };
         },

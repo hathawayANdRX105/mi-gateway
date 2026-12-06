@@ -75,7 +75,7 @@ pub const Config = struct {
 
 /// 目录快照的共享句柄。由消费者在启动时加载；重载会将新值写入这些相同实例。
 pub const State = struct {
-    /// 渠道 / 路由单元分派快照。所有权在构建时转移给分派器。
+    /// 渠道 / 路由单元分派快照。构建后由分派器的 `deinit` 负责释放。
     dispatch: *gateway_core.Snapshot,
     token_snapshot: gateway_gate.TokenSnapshotHandle,
     user_snapshot: gateway_gate.UserSnapshotHandle,

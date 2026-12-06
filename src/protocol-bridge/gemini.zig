@@ -829,7 +829,7 @@ pub fn codec() format_codec.FormatCodec {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/gemini.zig ----
-const test_protocol_bridge_tests_gemini = struct {
+pub const test_protocol_bridge_tests_gemini = struct {
     // Gemini codec_ct 的行为测试。
     //
     // 除双向往返外，这些测试还钉住旧实现
@@ -1358,6 +1358,3 @@ const test_protocol_bridge_tests_gemini = struct {
         try std_ct.testing.expectEqual(@as(?i64, 37), ir_ct.valueInt(usage, "totalTokenCount"));
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_gemini);
-}

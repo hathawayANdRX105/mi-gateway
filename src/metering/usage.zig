@@ -311,10 +311,9 @@ fn nonEmptyStr(value: ?std.json.Value) ?[]const u8 {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/settle_group.zig 的就地测试 ----
-const test_metering_tests_settle_group = struct {
+pub const test_metering_tests_settle_group = struct {
     // settle / sink 测试 —— 组感知的计价链，以及落结算产物的通道
-    // （`tests/settle_group.rs` 的逐项平移）。
-    //
+
     // 覆盖三种行为：
     // 1. `settleEvent` 把 `group` 透传给 `PriceTable.lookup` 并把 `group_ratio` 乘进
     //    成本（库层证据：此前断开的组倍率链确实接通了）；
@@ -434,12 +433,9 @@ const test_metering_tests_settle_group = struct {
         try std_ct.testing.expectEqual(@as(?TokenCounts, null), try metering.extractUsage(gpa, body));
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_settle_group);
-}
 
 // ---- 来自 metering/tests/usage_shapes.zig 的就地测试 ----
-const test_metering_tests_usage_shapes = struct {
+pub const test_metering_tests_usage_shapes = struct {
     // `countsFromUsage` 的厂商形状测试：哪个计数器携带 prompt，以及缓存 token 是否
     // 已包含在其中。这个标志决定 `priceOf` 是把它们从输入计费里扣掉（OpenAI/Gemini），
     // 还是在已不含缓存的 prompt 之上加价（Claude）。
@@ -494,6 +490,3 @@ const test_metering_tests_usage_shapes = struct {
         try std_ct.testing.expectEqual(@as(u64, 1), counts.completion);
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_usage_shapes);
-}

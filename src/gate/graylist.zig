@@ -170,10 +170,9 @@ pub const GrayListGate = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
     //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -313,7 +312,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -386,6 +385,3 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expect(gray_gate.blockedUntil(hash) == null);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}

@@ -102,9 +102,25 @@ pub const TokenSnapshot = snapshot.TokenSnapshot;
 pub const UserSnapshot = snapshot.UserSnapshot;
 
 // ============================================================================
-// 测试与实现同文件：各功能文件末尾的 `test_*` 容器由本模块的 import 图发现。
+// 测试与实现同文件：各功能文件的 `test_*` 容器在此统一引用，
+// 文件内不再各自声明 `test` 块；文件级（非容器内）的 test 声明由
+// `refAllDecls(@This())` 经 import 图发现。
 // ============================================================================
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(auth.test_gate_tests_gate);
+    std.testing.refAllDecls(chain.test_gate_tests_gate);
+    std.testing.refAllDecls(chain.test_gate_tests_quota_prehold);
+    std.testing.refAllDecls(concurrency.test_gate_tests_gate);
+    std.testing.refAllDecls(graylist.test_gate_tests_gate);
+    std.testing.refAllDecls(quota.test_gate_tests_gate);
+    std.testing.refAllDecls(quota.test_gate_tests_quota_estimate_unit);
+    std.testing.refAllDecls(quota.test_gate_tests_quota_prehold);
+    std.testing.refAllDecls(ratelimit.test_gate_tests_gate);
+    std.testing.refAllDecls(rewrite.test_gate_tests_rewrite_body);
+    std.testing.refAllDecls(snapshot.test_gate_tests_gate);
+    std.testing.refAllDecls(state.test_gate_tests_gate);
 }

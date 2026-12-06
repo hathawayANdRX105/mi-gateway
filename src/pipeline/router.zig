@@ -219,7 +219,7 @@ fn plainText(status: u16, message: []const u8) ctx.Response {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     const std_ct = @import("std");
 
     // `StageError.RateLimited` → HTTP 429 映射（router 已实现；这里钉住契约：并发槽
@@ -234,12 +234,9 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expectEqual(@as(u16, 429), response.status);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}
 
 // ---- 同文件测试，来源于 pipeline/tests/pipeline.zig ----
-const test_pipeline_tests_pipeline = struct {
+pub const test_pipeline_tests_pipeline = struct {
     // 行为测试：覆盖有序阶段、路由归属信息、请求元数据抽取以及
     // 路由错误映射。测试使用真实的阶段 vtable 与响应流。
 
@@ -401,6 +398,3 @@ const test_pipeline_tests_pipeline = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_pipeline_tests_pipeline);
-}

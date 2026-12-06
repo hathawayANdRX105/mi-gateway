@@ -127,7 +127,7 @@ pub const StickyEntry = struct {
     channel_key: []const u8,
     expire_at_ms: u64,
 
-    /// 堆上创建一条绑定（引用计数 1，所有权交给调用方/缓存）。
+    /// 堆上创建一条绑定（引用计数 1，由调用方/缓存负责释放）。
     pub fn create(allocator: Allocator, channel_key: []const u8, expire_at_ms: u64) Allocator.Error!*StickyEntry {
         const self = try allocator.create(StickyEntry);
         errdefer allocator.destroy(self);
@@ -229,7 +229,7 @@ pub const StickyTable = struct {
     /// 容量压力是存储的事：表满时驱逐最近最少使用的绑定以容纳新条目。容量 0 在任何
     /// 写入前拒绝。
     ///
-    /// 消费 `key` 的所有权（按值传入）。
+    /// `key` 按值传入，由本函数负责释放。
     pub fn bind(self: *StickyTable, key: StickyKey, channel_key: []const u8) Allocator.Error!void {
         defer key.deinit(self.allocator);
         if (self.capacity == 0) return;
@@ -295,7 +295,7 @@ fn truncateUtf8(text: []const u8, limit: usize) []const u8 {
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/sticky_table.zig ----
-const test_dispatch_tests_sticky_table = struct {
+pub const test_dispatch_tests_sticky_table = struct {
     // 粘性键构造、TTL/容量行为，以及 DispatchStage 的查找接线。
 
     const std_ct = @import("std");
@@ -526,6 +526,3 @@ const test_dispatch_tests_sticky_table = struct {
         try std_ct.testing.expect(sticky.len() <= 16);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_sticky_table);
-}

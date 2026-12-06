@@ -369,7 +369,7 @@ fn readSocks5Reply(reader: anytype) !void {
     try reader.read(&port_bytes);
 }
 
-const test_node_tests_socks5_reply = struct {
+pub const test_node_tests_socks5_reply = struct {
     /// 假应答源：按顺序交出预置字节，模拟不预读的 stream。
     const FakeReplySource = struct {
         bytes: []const u8,

@@ -40,7 +40,7 @@ pub const GrantGate = struct {
 
         switch (lease.value.resolve(user_key, found.model)) {
             .found => |grant| {
-                // 快照租约释放后 grant.key 可能失效，取得一份所有权。
+                // 快照租约释放后 grant.key 可能失效，取得一份副本。
                 gate_ctx.grant_key = try gate_ctx.allocator.dupe(u8, grant.key);
                 gate_ctx.grant_price = grant.price;
                 gate_ctx.grant_multiplier = grant.multiplier;

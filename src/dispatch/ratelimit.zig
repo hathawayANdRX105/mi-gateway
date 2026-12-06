@@ -264,7 +264,7 @@ pub const SlidingWindow = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/concurrency.zig ----
-const test_dispatch_tests_concurrency = struct {
+pub const test_dispatch_tests_concurrency = struct {
     // 调度行为测试共用的真实目录测试夹具。
 
     const std_ct = @import("std");
@@ -348,12 +348,9 @@ const test_dispatch_tests_concurrency = struct {
         try std_ct.testing.expectEqual(@as(usize, 100), admitted.load(.monotonic));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_concurrency);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/ratelimit.zig ----
-const test_dispatch_tests_ratelimit = struct {
+pub const test_dispatch_tests_ratelimit = struct {
     // 调度行为测试共用的真实目录测试夹具。
 
     const std_ct = @import("std");
@@ -480,6 +477,3 @@ const test_dispatch_tests_ratelimit = struct {
         try std_ct.testing.expect(!try window.admitsWeighted("k", spec, 1, 1_000_000));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_ratelimit);
-}

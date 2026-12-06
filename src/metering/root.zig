@@ -39,4 +39,14 @@ pub const extractUsage = usage.extractUsage;
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(calibration.test_metering_tests_calibration);
+    std.testing.refAllDecls(estimate.test_metering_tests_estimate);
+    std.testing.refAllDecls(ledger.test_metering_tests_ledger);
+    std.testing.refAllDecls(pricing.test_metering_tests_pricing);
+    std.testing.refAllDecls(scanner.test_metering_tests_stream_scanner);
+    std.testing.refAllDecls(settle.test_metering_tests_settle_group);
+    std.testing.refAllDecls(usage.test_metering_tests_settle_group);
+    std.testing.refAllDecls(usage.test_metering_tests_usage_shapes);
 }

@@ -937,7 +937,7 @@ const ClaudeStreamEncoder = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/claude.zig ----
-const test_protocol_bridge_tests_claude = struct {
+pub const test_protocol_bridge_tests_claude = struct {
     // Claude 编解码器的行为测试：请求/响应双向往返、流式事件里三个具体的 G1 缺陷，
     // 以及流编码器的块边界补全。
     //
@@ -1534,6 +1534,3 @@ const test_protocol_bridge_tests_claude = struct {
         try std_ct.testing.expectEqualStrings("future_event", ir_ct.valueString(events[0].raw.data, "type").?);
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_claude);
-}

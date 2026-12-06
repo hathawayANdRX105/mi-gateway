@@ -1,7 +1,5 @@
-//! 本地健康表 —— phase0 `track_health.go` 模型的移植，按 p2c 调度调整。
-//!
-//! 参考：new-api phase0 `internal/catalog/track_health.go` +
-//! `bridge_channel_health.go`（结果分类 / EWMA 连续分 / 冷却 / 慢启动斜坡）。
+//! 本地健康表 —— 健康信号按 p2c 调度调整：结果分类 / EWMA 连续分 /
+//! 冷却 / 慢启动斜坡。
 //!
 //! 模型要点：
 //! - **五个结果类**：Success / Fatal / Throttled(429) / Neutral(其他 4xx) /
@@ -176,7 +174,7 @@ pub const HealthTable = struct {
     }
 };
 
-/// 纯内存健康表 —— phase0 `HealthStore` 的移植。配置可在运行时热重载（`setConfig`：
+/// 纯内存健康表。配置可在运行时热重载（`setConfig`：
 /// 只换参数值，状态不动）。
 pub const MemoryHealthTable = struct {
     allocator: Allocator,
@@ -456,7 +454,7 @@ pub fn ageEwmaScore(st: *const HealthState, cfg: *const HealthSetting, now_ms: u
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/concurrency.zig ----
-const test_dispatch_tests_concurrency = struct {
+pub const test_dispatch_tests_concurrency = struct {
     // 调度行为测试共用的真实目录测试夹具。
 
     const std_ct = @import("std");
@@ -558,12 +556,9 @@ const test_dispatch_tests_concurrency = struct {
         try std_ct.testing.expect(!health.isSelectable("ch", now));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_concurrency);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/cooldown.zig ----
-const test_dispatch_tests_cooldown = struct {
+pub const test_dispatch_tests_cooldown = struct {
     // 通过公开健康 API 验证各结果类型对应的冷却行为。
 
     const std_ct = @import("std");
@@ -638,12 +633,9 @@ const test_dispatch_tests_cooldown = struct {
         try std_ct.testing.expectEqual(@as(u64, 4_000), health.getConfig().cooldown_max_ms);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_cooldown);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch.zig ----
-const test_dispatch_tests_dispatch = struct {
+pub const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
 
@@ -943,12 +935,9 @@ const test_dispatch_tests_dispatch = struct {
         try std_ct.testing.expect(state.cooldown_until_ms > 0);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_anneal.zig ----
-const test_dispatch_tests_health_anneal = struct {
+pub const test_dispatch_tests_health_anneal = struct {
     // 空闲退火按 base 窗口衰减 streak；成功会重置锚点。
 
     const std_ct = @import("std");
@@ -1002,12 +991,9 @@ const test_dispatch_tests_health_anneal = struct {
         try std_ct.testing.expectEqual(@as(u32, 1), health.get(key).cooldown_streak);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_anneal);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_input_guard.zig ----
-const test_dispatch_tests_health_input_guard = struct {
+pub const test_dispatch_tests_health_input_guard = struct {
     // 健康数据摄入守卫：空键与非物理样本永不创建状态；
     // 非法配置会被原子拒绝。
 
@@ -1085,12 +1071,9 @@ const test_dispatch_tests_health_input_guard = struct {
         try std_ct.testing.expectError(error.CooldownBaseExceedsThrottleMax, value.validate());
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_input_guard);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_latency.zig ----
-const test_dispatch_tests_health_latency = struct {
+pub const test_dispatch_tests_health_latency = struct {
     // 峰值延迟 EWMA、分数老化、结果层级与冷却阶梯。
 
     const std_ct = @import("std");
@@ -1216,12 +1199,9 @@ const test_dispatch_tests_health_latency = struct {
         try std_ct.testing.expect(health.get("ch").cooldown_until_ms - now <= 1_000);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_latency);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_readout.zig ----
-const test_dispatch_tests_health_readout = struct {
+pub const test_dispatch_tests_health_readout = struct {
     // 健康条目是复制后的读模型；调度器快照需显式安装。
 
     const std_ct = @import("std");
@@ -1314,12 +1294,9 @@ const test_dispatch_tests_health_readout = struct {
         try std_ct.testing.expectEqual(@as(u32, 1), entries[0].state.throttle_streak);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_readout);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_streak.zig ----
-const test_dispatch_tests_health_streak = struct {
+pub const test_dispatch_tests_health_streak = struct {
     // Neutral 结果不改变 EWMA/请求计数；一次 Fatal 立即冷却。
 
     const std_ct = @import("std");
@@ -1359,12 +1336,9 @@ const test_dispatch_tests_health_streak = struct {
         try std_ct.testing.expectEqual(@as(u64, 300), state.cooldown_until_ms - t0);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_streak);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_tps.zig ----
-const test_dispatch_tests_health_tps = struct {
+pub const test_dispatch_tests_health_tps = struct {
     // 生成吞吐 EMA 的来源权重与迟到通道隔离。
 
     const std_ct = @import("std");
@@ -1420,12 +1394,9 @@ const test_dispatch_tests_health_tps = struct {
         try std_ct.testing.expectEqual(@as(f64, 0), dispatch.HealthState.initial.tps_ema);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_tps);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_digest_window.zig ----
-const test_dispatch_tests_health_digest_window = struct {
+pub const test_dispatch_tests_health_digest_window = struct {
     // 窗口化 digest 轮换、双写，以及合并/拆分接口的一致性。
 
     const std_ct = @import("std");
@@ -1454,6 +1425,3 @@ const test_dispatch_tests_health_digest_window = struct {
         try std_ct.testing.expectEqual(@as(f64, 123), plain.get("u").latency_ewma_ms);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_digest_window);
-}

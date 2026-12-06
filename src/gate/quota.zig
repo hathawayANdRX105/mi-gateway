@@ -101,10 +101,8 @@ pub const QuotaGate = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
-    //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -246,7 +244,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -343,17 +341,12 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expectEqual(@as(i64, 15_360), rejection.insufficient_quota.cost);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}
 
 // ---- 同文件测试，来源于 gate/tests/quota_estimate_unit.zig ----
-const test_gate_tests_quota_estimate_unit = struct {
+pub const test_gate_tests_quota_estimate_unit = struct {
     // 单位契约回归测试：`estimate_cost_ct` 必须与 `gateway_metering.pricing.price_of`
     // 记同一本账（1 内部单位 = $`1/500_000`）。缺陷复现：旧代码的 `as i64` 截断与
     // `* 1_000_000` 缩放让估算恒为 0，生产里 “balance < estimate → 402” 从未生效。
-    //
-    // （`tests/quota_estimate_unit.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -388,12 +381,9 @@ const test_gate_tests_quota_estimate_unit = struct {
         try std_ct.testing.expect(cost >= 1);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_quota_estimate_unit);
-}
 
 // ---- 同文件测试，来源于 gate/tests/quota_prehold.zig ----
-const test_gate_tests_quota_prehold = struct {
+pub const test_gate_tests_quota_prehold = struct {
     // `gateway_gate` 预扣回归测试 —— 账本支撑的 `QuotaGate`。
     //
     // 钉住预扣接线（`QuotaGate` + ledger + 后续闸门拒绝时 `GateChain` 释放）：
@@ -404,8 +394,6 @@ const test_gate_tests_quota_prehold = struct {
     //    （原子性在账本锁内，顺序重读账本是对并发情形的忠实代理）。
     // 2. `quota_hold_released_when_later_gate_rejects` —— `QuotaGate` 后面跟一个永远
     //    拒绝的闸门：拒绝后账本余额必须完全恢复（available == 原始值），即预扣不滞留。
-    //
-    // （`tests/quota_prehold.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -614,6 +602,3 @@ const test_gate_tests_quota_prehold = struct {
         try std_ct.testing.expectEqual(@as(i64, 0), ledger.available("user-test", "tok-1"));
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_quota_prehold);
-}

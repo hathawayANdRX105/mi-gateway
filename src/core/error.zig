@@ -63,7 +63,7 @@ pub const GatewayErrorBody = struct {
     /// [`NormalizedError.retryable`] 和 [`NormalizedError.channel_scoped`] 分类，
     /// 从不看 `type`。
     ///
-    /// 所有权：返回体引用 `err` 的 `message`；`err` 必须活过 body。
+    /// 返回体按引用携带 `err` 的 `message`；调用方必须保证 `err` 活过 body。
     pub fn fromNormalized(err: *const NormalizedError) GatewayErrorBody {
         return .{ .@"error" = .{
             .code = err.code.text(),
@@ -104,7 +104,7 @@ pub fn typeNameForStatus(status: u16) []const u8 {
 /// 由 forward 的上游分类产出；派发状态机用它决定重试/换候选，protocol-bridge
 /// 把它映射成各协议的错误形状。跨模块共享，所以住在契约层。
 ///
-/// 所有权：`message` 只是引用；需要长期持有时用 [`NormalizedError.dupe`]。
+/// `message` 只是引用，不负责释放；需要长期持有时用 [`NormalizedError.dupe`]。
 pub const NormalizedError = struct {
     code: ErrorCode,
     /// 暴露给客户端的 HTTP 状态。
@@ -229,7 +229,7 @@ test "网关错误体按状态码推导 openai type" {
 const __colocated_test_namespace = @This();
 
 // ---- 从 core/tests/error_status.zig 迁入的就近测试 ----
-const test_core_tests_error_status = struct {
+pub const test_core_tests_error_status = struct {
     // `NormalizedError.fromStatus` 状态码表行为。
     //
     // **哪个缺陷会让这些测试变红**：`400..=499` 是兜底分支且先匹配优先。若专门的
@@ -343,6 +343,3 @@ const test_core_tests_error_status = struct {
         try std_ct.testing.expect(!unknown.channel_scoped);
     }
 };
-test {
-    std.testing.refAllDecls(test_core_tests_error_status);
-}

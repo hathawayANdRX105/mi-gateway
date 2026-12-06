@@ -43,4 +43,10 @@ pub const UpstreamError = stage.UpstreamError;
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(ctx.test_pipeline_tests_pipeline);
+    std.testing.refAllDecls(pipeline.test_pipeline_tests_pipeline);
+    std.testing.refAllDecls(router.test_gate_tests_gate);
+    std.testing.refAllDecls(router.test_pipeline_tests_pipeline);
 }

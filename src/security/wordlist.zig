@@ -31,7 +31,7 @@ test "默认配置符合文档约定" {
 const __colocated_test_namespace = @This();
 
 // ---- 从 security/tests/filter.zig 就地放置的测试 ----
-const test_security_tests_filter = struct {
+pub const test_security_tests_filter = struct {
     // 过滤词测试 —— `WordFilter` 一次性过滤，以及 `StreamFilter` 跨块流式过滤。
     //
     // 断言的是消费者可观察的契约：过滤后的输出和零分配快速路径。
@@ -93,6 +93,3 @@ const test_security_tests_filter = struct {
         try std_ct.testing.expect(config.filter_response);
     }
 };
-test {
-    std.testing.refAllDecls(test_security_tests_filter);
-}

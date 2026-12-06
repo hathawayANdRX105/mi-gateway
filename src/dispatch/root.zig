@@ -140,4 +140,43 @@ pub fn realNowMs(io: std.Io) u64 {
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(candidate.test_dispatch_tests_dispatch);
+    std.testing.refAllDecls(dispatcher.test_dispatch_tests_concurrency);
+    std.testing.refAllDecls(dispatcher.test_dispatch_tests_dispatch);
+    std.testing.refAllDecls(dispatcher.test_dispatch_tests_dispatch_filters);
+    std.testing.refAllDecls(dispatcher.test_dispatch_tests_ratelimit);
+    std.testing.refAllDecls(health.test_dispatch_tests_concurrency);
+    std.testing.refAllDecls(health.test_dispatch_tests_cooldown);
+    std.testing.refAllDecls(health.test_dispatch_tests_dispatch);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_anneal);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_input_guard);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_latency);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_readout);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_streak);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_tps);
+    std.testing.refAllDecls(health.test_dispatch_tests_health_digest_window);
+    std.testing.refAllDecls(latency_digest.test_dispatch_tests_health_digest_window);
+    std.testing.refAllDecls(ratelimit.test_dispatch_tests_concurrency);
+    std.testing.refAllDecls(ratelimit.test_dispatch_tests_ratelimit);
+    std.testing.refAllDecls(retry.test_dispatch_tests_budget);
+    std.testing.refAllDecls(retry.test_dispatch_tests_channel_downgrade);
+    std.testing.refAllDecls(retry.test_dispatch_tests_dispatch);
+    std.testing.refAllDecls(retry.test_dispatch_tests_retry_policy);
+    std.testing.refAllDecls(retry.test_dispatch_tests_retry_ownership);
+    std.testing.refAllDecls(selector.test_dispatch_tests_dispatch);
+    std.testing.refAllDecls(selector.test_dispatch_tests_p2c_selector);
+    std.testing.refAllDecls(selector.test_dispatch_tests_p2c_token_load);
+    std.testing.refAllDecls(selector.test_dispatch_tests_p2c_tps);
+    std.testing.refAllDecls(selector.test_dispatch_tests_p2c_vs_brpc);
+    std.testing.refAllDecls(selector.test_dispatch_tests_selector_recall);
+    std.testing.refAllDecls(selector.test_dispatch_tests_selector_weighted);
+    std.testing.refAllDecls(selector.test_dispatch_tests_sticky_prior);
+    std.testing.refAllDecls(stage.test_dispatch_tests_assemble);
+    std.testing.refAllDecls(stage.test_dispatch_tests_dispatch);
+    std.testing.refAllDecls(stage.test_dispatch_tests_sticky_table);
+    std.testing.refAllDecls(sticky.test_dispatch_tests_sticky_table);
+    std.testing.refAllDecls(tdigest.test_dispatch_tests_tdigest);
+    std.testing.refAllDecls(token_budget.test_dispatch_tests_token_budget);
 }

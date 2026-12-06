@@ -111,7 +111,7 @@ pub const TokenSnapshot = struct {
         self.by_hash.deinit();
     }
 
-    /// 插入或替换（接管 `entry` 所有权）。
+    /// 插入或替换（旧记录由本表释放，`entry` 由本表接管释放）。
     pub fn upsert(self: *TokenSnapshot, hash: [32]u8, entry: TokenEntry) Allocator.Error!void {
         self.lock.lock();
         defer self.lock.unlock();
@@ -121,8 +121,8 @@ pub const TokenSnapshot = struct {
         gop.value_ptr.* = entry;
     }
 
-    /// 删除并移交所有权（调用方 `deinit`）。
-    pub fn remove(self: *TokenSnapshot, hash: *const [32]u8) ?TokenEntry {
+    /// 删除并把记录交给调用方释放（调用方 `deinit`）。
+    pub fn remove(self: *TokenSnapshot, hash: [32]u8) ?TokenEntry {
         self.lock.lock();
         defer self.lock.unlock();
         const removed = self.by_hash.fetchRemove(hash.*) orelse return null;
@@ -173,7 +173,7 @@ pub const UserSnapshot = struct {
         self.by_key.deinit();
     }
 
-    /// 插入或替换（接管 `rec` 所有权；键复制自 `rec.meta.key`）。
+    /// 插入或替换（`rec` 由本表负责释放；键复制自 `rec.meta.key`）。
     pub fn upsert(self: *UserSnapshot, rec: records.UserRecord) Allocator.Error!void {
         const key = try self.allocator.dupe(u8, rec.meta.key);
         errdefer self.allocator.free(key);
@@ -192,7 +192,7 @@ pub const UserSnapshot = struct {
         gop.value_ptr.* = rec;
     }
 
-    /// 删除并移交所有权（调用方 `deinit`）。
+    /// 删除并把记录交给调用方释放（调用方 `deinit`）。
     pub fn remove(self: *UserSnapshot, user_key: []const u8) ?records.UserRecord {
         self.lock.lock();
         defer self.lock.unlock();
@@ -269,7 +269,7 @@ pub const PricingSnapshot = struct {
         self.rows.deinit();
     }
 
-    /// 插入或替换一行（接管 `model` / `group` 字符串所有权）。开销：O(1)。
+    /// 插入或替换一行（`model` / `group` 字符串由本表负责释放）。开销：O(1)。
     pub fn upsert(
         self: *PricingSnapshot,
         model: []const u8,
@@ -427,7 +427,7 @@ pub const QuotaSnapshot = struct {
         self.by_token.deinit();
     }
 
-    /// 插入或替换（接管 `token_key` 所有权）。
+    /// 插入或替换（`token_key` 由本表负责释放）。
     pub fn upsert(self: *QuotaSnapshot, token_key: []const u8, amount: i64) Allocator.Error!void {
         self.lock.lock();
         defer self.lock.unlock();
@@ -579,7 +579,7 @@ pub const GrantSnapshot = struct {
         self.by_user.deinit();
     }
 
-    /// 插入一条权益（接管 `entry` 与 `user_key` 的所有权）。
+    /// 插入一条权益（`entry` 与 `user_key` 由本表负责释放）。
     pub fn upsert(self: *GrantSnapshot, user_key: []const u8, entry: GrantEntry) Allocator.Error!void {
         self.lock.lock();
         defer self.lock.unlock();
@@ -725,7 +725,7 @@ pub fn SharedSnapshot(comptime T: type) type {
             return self;
         }
 
-        /// 构造并发布初始值（接管 `value` 所有权）。
+        /// 构造并发布初始值（`value` 由本单元负责释放）。
         pub fn init(allocator: Allocator, value: T) Allocator.Error!*Self {
             const self = try allocator.create(Self);
             errdefer allocator.destroy(self);

@@ -34,7 +34,7 @@ pub const SseEnd = enum {
 
 /// 帧名是否代表一次正常终止。`[DONE]` 之外的三种主流形状：
 /// Claude 的 `event: message_stop`、Responses 的 `event: response.completed`。
-fn terminalEventName(name: []const u8) bool {
+inline fn terminalEventName(name: []const u8) bool {
     return std.mem.eql(u8, name, "message_stop") or
         std.mem.eql(u8, name, "response.completed") or
         std.mem.eql(u8, name, "response.done");
@@ -44,7 +44,7 @@ fn terminalEventName(name: []const u8) bool {
 /// - Claude 可能只发 data 行（`"type":"message_stop"`）；
 /// - Responses 可能只发 data 行（`"type":"response.completed"`）；
 /// - Gemini 用非空 `finishReason` 收尾（每个 chunk 都带这个键，只有终止帧非 null）。
-fn terminalPayload(payload: []const u8) bool {
+inline fn terminalPayload(payload: []const u8) bool {
     if (std.mem.indexOf(u8, payload, "\"message_stop\"") != null) return true;
     if (std.mem.indexOf(u8, payload, "\"response.completed\"") != null) return true;
     if (std.mem.indexOf(u8, payload, "\"response.done\"") != null) return true;
@@ -52,7 +52,7 @@ fn terminalPayload(payload: []const u8) bool {
 }
 
 /// `payload` 里的 `quoted_key` 后面跟的是非 null 值。
-fn hasNonNullField(payload: []const u8, quoted_key: []const u8) bool {
+inline fn hasNonNullField(payload: []const u8, quoted_key: []const u8) bool {
     var offset: usize = 0;
     while (std.mem.indexOfPos(u8, payload, offset, quoted_key)) |at| {
         var index = at + quoted_key.len;
@@ -68,7 +68,7 @@ fn hasNonNullField(payload: []const u8, quoted_key: []const u8) bool {
 }
 
 /// `data: xxx` / `event: xxx` 冒号之后的值（行首空白与一个可选空格剥掉）。
-fn lineValue(rest: []const u8) ?[]const u8 {
+inline fn lineValue(rest: []const u8) ?[]const u8 {
     if (std.mem.startsWith(u8, rest, ": ")) return std.mem.trimStart(u8, rest[2..], " \t\r\n");
     if (std.mem.startsWith(u8, rest, ":")) return std.mem.trimStart(u8, rest[1..], " \t\r\n");
     return null;
@@ -283,7 +283,7 @@ pub const SseScanner = struct {
     /// （`ClaudeCodec::adapt_response`）靠 “块里有没有 `data:` 行” 猜边界，会静默丢掉
     /// JSON 解析失败的半行。
     ///
-    /// **所有权转移**：返回的切片和其中每个载荷都由调用方拥有（都用本扫描器的
+    /// **释放责任转移**：返回的切片和其中每个载荷都由调用方负责释放（都用本扫描器的
     /// allocator 分配），扫描器不再持有它们。调用方必须对每个元素调用
     /// `allocator.free`，最后 `allocator.free` 整个切片。
     ///
@@ -301,7 +301,7 @@ pub const SseScanner = struct {
     /// `frame_data`；不冲刷就会丢掉最后一帧 —— 对流式转换而言，那可能是整个响应的
     /// 收尾帧（`message_delta` / `finish_reason`）。
     ///
-    /// **所有权转移**：与 [`takeDataFrames`] 相同，返回的切片与载荷归调用方所有。
+    /// **释放责任转移**：与 [`takeDataFrames`] 相同，返回的切片与载荷由调用方负责释放。
     pub fn flushPendingFrame(self: *SseScanner) Allocator.Error![]const []const u8 {
         const pending = try self.sealFrame() orelse return &.{};
         const out = try self.allocator.alloc([]const u8, 1);
@@ -355,7 +355,7 @@ fn safeEventName(kind: []const u8) []const u8 {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/sse_scanner.zig ----
-const test_protocol_bridge_tests_sse_scanner = struct {
+pub const test_protocol_bridge_tests_sse_scanner = struct {
     // SSE 扫描器行为测试：逐字节透传、事件边界、水位冲刷。
 
     const std_ct = @import("std");
@@ -636,8 +636,8 @@ const test_protocol_bridge_tests_sse_scanner = struct {
         // `{"a":1}` / `{"b":2}` 在 ready_frames，`{"c":3}` 在 frame_data：deinit 释放它们。
     }
 
-    // `takeDataFrames` 转移所有权：调用方释放每个载荷与切片本身，扫描器不得重复释放。
-    test "takeDataFrames 转移帧所有权" {
+    // `takeDataFrames` 移交释放责任：调用方释放每个载荷与切片本身，扫描器不得重复释放。
+    test "takeDataFrames 转移帧释放责任" {
         const gpa = std_ct.testing.allocator;
         var s = SseScanner.initUnbounded(gpa);
         defer s.deinit();
@@ -656,6 +656,3 @@ const test_protocol_bridge_tests_sse_scanner = struct {
         try testing.expectEqual(@as(usize, 0), (try s.takeDataFrames()).len);
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_sse_scanner);
-}

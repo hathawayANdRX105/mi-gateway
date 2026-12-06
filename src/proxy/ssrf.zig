@@ -177,7 +177,7 @@ fn isReserved(ip: IpAddress) bool {
     };
 }
 
-const test_ssrf_tests_check_ip = struct {
+pub const test_ssrf_tests_check_ip = struct {
     const Case = struct {
         text: []const u8,
         expected: ?SsrfError,

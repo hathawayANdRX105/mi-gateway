@@ -88,7 +88,7 @@ fn tokenInfoFromEntry(
 
 /// 从三个标准头抽取 key：`Authorization: Bearer`、`x-api-key`、`x-goog-api-key`。
 ///
-/// 返回不持有所有权的切片；无可用头 → null（调用方映射为 `invalid_api_key`）。
+/// 返回不负责释放的切片；无可用头 → null（调用方映射为 `invalid_api_key`）。
 pub fn extractKey(meta: *const gateway_pipeline.RequestMeta) ?[]const u8 {
     if (headerValue(meta, "authorization")) |value| {
         if (std.mem.startsWith(u8, value, "Bearer ")) return value["Bearer ".len..];
@@ -113,10 +113,9 @@ pub fn sha256(input: []const u8) [32]u8 {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
     //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -256,7 +255,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -377,6 +376,3 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expect(rejection == .invalid_api_key);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}

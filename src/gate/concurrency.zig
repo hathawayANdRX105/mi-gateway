@@ -6,7 +6,7 @@
 //! 索引是 `ChannelRecord.meta.key`（即 `RouteUnitRecord.channel_key`）——目录快照
 //! 暴露的通道级键；通道没有数字 id。
 //!
-//! ## 许可生命周期（RAII）
+//! ## 许可生命周期
 //!
 //! [`handle`] 同步取槽：成功 → 许可直接挂到 `RequestCtx.drop_guards`，随 ctx 析构
 //! 归还槽位（流式响应在流建立时 ctx 就已析构，所以槽在那时归还 —— 见 `DropGuards`
@@ -212,7 +212,7 @@ pub const ConcurrencyState = struct {
     ///
     /// - null = 通道没有注册并发上限，视为无限；
     /// - `.saturated` = 已注册但已满，调用方应按 `rate_limited` 拒绝；
-    /// - `.acquired` = 拿到槽，归还时调用 `permit.release()`（或挂 RAII guard）。
+    /// - `.acquired` = 拿到槽，归还时调用 `permit.release()`（或挂 drop guard）。
     pub fn tryAcquire(self: *ConcurrencyState, channel_key: []const u8) ?AcquireOutcome {
         self.lock.lock();
         defer self.lock.unlock();
@@ -304,7 +304,7 @@ pub const ConcurrencyGate = struct {
             );
         }
 
-        // 4. 许可作为 RAII guard 挂到 ctx，ctx 析构时归还；挂载中途失败则
+        // 4. 许可作为 guard 挂到 ctx，ctx 析构时归还；挂载中途失败则
         //    把所有已取得的许可原路归还。
         var appended: [2]*Slot = undefined;
         var appended_len: usize = 0;
@@ -353,10 +353,9 @@ pub const ConcurrencyGate = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
     //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -496,7 +495,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -555,7 +554,7 @@ const test_gate_tests_gate = struct {
         try expectStageError(try concurrency_gate.handle(&ctx2), .rate_limited);
         ctx2.deinit();
 
-        // 请求 1 结束：ctx 析构 → RAII 许可析构 → 槽归还。
+        // 请求 1 结束：ctx 析构 → 许可释放 → 槽归还。
         ctx1.deinit();
         try std_ct.testing.expectEqual(@as(?usize, 1), concurrency_gate.availablePermits(channel));
 
@@ -594,6 +593,3 @@ const test_gate_tests_gate = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}

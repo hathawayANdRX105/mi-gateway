@@ -244,8 +244,8 @@ pub const Dispatcher = struct {
         return self.snapshots.tryAcquire();
     }
 
-    /// 安装新目录快照（接管 `new_snapshot` 所有权）。派生状态（每渠道并发槽、
-    /// token 预算）注册失败时旧快照保持不变，所有权归还调用方；成功后旧快照在
+    /// 安装新目录快照（`new_snapshot` 由本派发器负责释放）。派生状态（每渠道并发槽、
+    /// token 预算）注册失败时旧快照保持不变，新快照归还调用方；成功后旧快照在
     /// 最后一个读者释放租约时回收。
     ///
     /// `new_snapshot` 必须由与本派发器相同的分配器分配：目录加载器与派发器共享
@@ -533,7 +533,7 @@ fn fallbackUnits(
     return out.toOwnedSlice(allocator);
 }
 
-/// 构造一个回退路由单元（字段全部复制，所有权归调用方）。
+/// 构造一个回退路由单元（字段全部复制，由调用方负责释放）。
 fn createFallbackUnit(
     allocator: Allocator,
     channel: *const gateway_core.ChannelRecord,
@@ -585,7 +585,7 @@ fn freeFallbackUnit(allocator: Allocator, unit: *const RouteUnit) void {
     allocator.destroy(@constCast(unit));
 }
 
-fn eligible(health: health_mod.HealthTable, unit: *const RouteUnit, exclude: []const []const u8, now: u64) bool {
+inline fn eligible(health: health_mod.HealthTable, unit: *const RouteUnit, exclude: []const []const u8, now: u64) bool {
     if (unit.status != gateway_core.status_enabled) return false;
     for (exclude) |key| if (std.mem.eql(u8, key, unit.meta.key)) return false;
     return health.isSelectable(unit.meta.key, now);
@@ -636,7 +636,7 @@ fn snapshotSlot(allocator: Allocator, initial: ?*Snapshot) *gateway_core.gate.Sh
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/concurrency.zig ----
-const test_dispatch_tests_concurrency = struct {
+pub const test_dispatch_tests_concurrency = struct {
     // 调度行为测试共用的真实目录测试夹具。
 
     const std_ct = @import("std");
@@ -740,12 +740,9 @@ const test_dispatch_tests_concurrency = struct {
         try std_ct.testing.expectEqual(@as(u32, 0), failures.load(.monotonic));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_concurrency);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch.zig ----
-const test_dispatch_tests_dispatch = struct {
+pub const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
 
@@ -1111,7 +1108,7 @@ const test_dispatch_tests_dispatch = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 候选切片 / 回退单元所有权（非 arena：泄漏即失败）
+    // 候选切片 / 回退单元释放责任（非 arena：泄漏即失败）
     // ---------------------------------------------------------------------------
 
     test "select 释放中间切片且无泄漏" {
@@ -1162,12 +1159,9 @@ const test_dispatch_tests_dispatch = struct {
         resolved.deinit(a);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch_filters.zig ----
-const test_dispatch_tests_dispatch_filters = struct {
+pub const test_dispatch_tests_dispatch_filters = struct {
     // 数据驱动调度过滤器的行为测试：在可插拔 `Selector` 插槽之上，
     // 覆盖优先级分层（`settings.priority`）与上下文容量适配
     // （`settings.context_window`）。
@@ -1515,12 +1509,9 @@ const test_dispatch_tests_dispatch_filters = struct {
         try std_ct.testing.expect((try pickedKey(harness, a, &.{}, 100_001)) == null);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch_filters);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/ratelimit.zig ----
-const test_dispatch_tests_ratelimit = struct {
+pub const test_dispatch_tests_ratelimit = struct {
     // 调度行为测试共用的真实目录测试夹具。
 
     const std_ct = @import("std");
@@ -1681,6 +1672,3 @@ const test_dispatch_tests_ratelimit = struct {
         try std_ct.testing.expectEqual(@as(usize, 0), current_lease.value.channels.count());
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_ratelimit);
-}

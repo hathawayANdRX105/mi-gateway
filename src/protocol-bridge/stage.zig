@@ -68,7 +68,7 @@ pub const ProtocolBridgeStage = struct {
             .internal = "protocol-bridge: no upstream response and no error to map",
         } };
 
-        // 取走上游响应后清空槽位，正文所有权随之转交给 HTTP 响应。
+        // 取走上游响应后清空槽位，正文的释放责任随之转交给 HTTP 响应。
         request.upstream = null;
 
         const headers = try request.allocator.alloc(ctx.Header, 1);

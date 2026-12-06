@@ -199,8 +199,8 @@ pub const ProxyNode = struct {
     /// - auth：`username()`/`password()` 非空时填 `auth`；只有 user 时 pass 为空串
     /// - 返回的 id=0、`channel_keys`=[]、priority=0，由调用方稍后填充
     ///
-    /// 所有权：成功节点与其字符串归调用方（`ProxyNode.deinit`）；失败携带的
-    /// `ParseError` 消息同样归调用方。
+    /// 成功节点与其字符串由调用方负责释放（`ProxyNode.deinit`）；失败携带的
+    /// `ParseError` 消息同样由调用方负责释放。
     pub fn parseUrl(allocator: Allocator, url: []const u8) Allocator.Error!ParseOutcome {
         const uri = std.Uri.parse(url) catch |err| {
             return invalid(allocator, "url parse failed: {s}", .{@errorName(err)});

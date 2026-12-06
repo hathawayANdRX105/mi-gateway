@@ -114,7 +114,7 @@ fn packLimits(max_requests: u32, window_secs: u32) u64 {
 ///
 /// 算法：把“当前秒”当作最新桶，回看最近 `window_secs` 秒的桶；累计计数达到
 /// `max_requests` 即拒绝。
-/// ponytail：`HashMap<秒, 计数>`；每次取用顺带清理过期桶，`O(window_secs)`。
+/// ponytail：按秒计数的哈希表；每次取用顺带清理过期桶，`O(window_secs)`。
 const SecondWindow = struct {
     /// 秒 → 该秒的请求数
     buckets: std.AutoHashMapUnmanaged(u64, u32) = .empty,
@@ -185,10 +185,9 @@ pub const RateLimitGate = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
     //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -328,7 +327,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -404,6 +403,3 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expect(rejection == .rate_limited);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}

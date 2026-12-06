@@ -1,6 +1,6 @@
 //! 交给组合根的已装配数据面。
 //!
-//! 移植自 `crates/gateway-facade` 的 `gateway.rs`。仅暴露出口：消费者
+//! 仅暴露出口：消费者
 //! 用它提供服务（[`Gateway.routerHandle`]）、读取计数器，或通过
 //! [`Gateway.knobs`] 重新调参。消费者从不越过此对象直接访问引擎。
 

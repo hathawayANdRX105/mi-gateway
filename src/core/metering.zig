@@ -248,7 +248,7 @@ pub const SettleSink = struct {
         /// 在包装并持久化事件时赋值；幂等属于该消费方（按赋值的键去重，绝不重复
         /// 记账）。
         ///
-        /// `event` 是**引用**的（不持有所有权）：调用方在 `submit` 返回后立即用请求分配器
+        /// `event` 按引用传入，不负责释放：调用方在 `submit` 返回后立即用请求分配器
         /// `deinit` 它。异步实现必须用自己的长寿命分配器深拷贝（`UsageEvent.dupe`）
         /// 后才能跨调用保留；绝不能只保存这个切片指针。
         submit: *const fn (context: *anyopaque, event: *const records.UsageEvent) void,

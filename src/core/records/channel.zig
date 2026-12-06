@@ -192,7 +192,7 @@ pub const ChannelSettings = struct {
         };
 
         var settings = ChannelSettings{};
-        // 失败（含以值返回的 ParseFailure）时必须释放已解析的部分；成功则移交所有权。
+        // 失败（含以值返回的 ParseFailure）时必须释放已解析的部分；成功则交给调用方释放。
         var committed = false;
         defer if (!committed) settings.deinit(allocator);
 
@@ -704,7 +704,7 @@ test "渠道记录经 json 往返转换" {
 const __colocated_test_namespace = @This();
 
 // ---- 从 core/tests/channel_settings.zig 迁入的就近测试 ----
-const test_core_tests_channel_settings = struct {
+pub const test_core_tests_channel_settings = struct {
     // `ChannelSettings` —— `ChannelRecord.settings` 的类型化提升（issue #15）。
     //
     // 旧 settings JSON 是任意键的袋子；已知键被提升为带文档默认值的类型化字段，
@@ -894,6 +894,3 @@ const test_core_tests_channel_settings = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_core_tests_channel_settings);
-}

@@ -94,8 +94,8 @@ pub const LatencyDigestTable = struct {
         self.lock.lock();
         defer self.lock.unlock();
 
-        // 键必须先复制成表拥有的所有权，再插入哈希表：`getOrPut` 插入的是借用键，
-        // 后续复制失败会留下“借用键 + 未初始化值”的坏表项。这里先 dupe，失败时
+        // 键必须先复制成表持有的字符串再插入哈希表：`getOrPut` 插入的是引用键，
+        // 后续复制失败会留下“引用键 + 未初始化值”的坏表项。这里先 dupe，失败时
         // 键还未进入表，`defer` 释放即可；已存在时新键没有被表接管，同样释放。
         const owned_key = try self.allocator.dupe(u8, unit_key);
         var key_taken = false;
@@ -161,7 +161,7 @@ pub const QuantilesWithWeight = struct { p50: f64, p95: f64, weight: f64 };
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/health_digest_window.zig ----
-const test_dispatch_tests_health_digest_window = struct {
+pub const test_dispatch_tests_health_digest_window = struct {
     // 窗口化 digest 轮换、双写，以及合并/拆分接口的一致性。
 
     const std_ct = @import("std");
@@ -251,6 +251,3 @@ const test_dispatch_tests_health_digest_window = struct {
         try std_ct.testing.expectEqual(d.weight("u"), q.weight);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_health_digest_window);
-}

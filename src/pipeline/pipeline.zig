@@ -152,7 +152,7 @@ pub const Pipeline = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 pipeline/tests/pipeline.zig ----
-const test_pipeline_tests_pipeline = struct {
+pub const test_pipeline_tests_pipeline = struct {
     // 行为测试：覆盖有序阶段、路由归属信息、请求元数据抽取以及
     // 路由错误映射。测试使用真实的阶段 vtable 与响应流。
 
@@ -486,6 +486,3 @@ const test_pipeline_tests_pipeline = struct {
         try std_ct.testing.expect(result.failure == .unauthenticated);
     }
 };
-test {
-    std.testing.refAllDecls(test_pipeline_tests_pipeline);
-}

@@ -35,7 +35,7 @@ fn eq(left: []const u8, right: []const u8) bool {
 ///
 /// Zig 0.17 把时钟原语移进 `std.Io`（需要 `Io` 参数）；编解码器接口不带 `Io`，
 /// 因此与 `gate/snapshot.zig` 一致，直接走 `std.os.linux.clock_gettime`。
-/// 非 Linux 目标退化为 0（本移植只服务 Linux 数据面）。
+/// 非 Linux 目标退化为 0（数据面只服务 Linux）。
 fn nowSeconds() i64 {
     if (comptime builtin.os.tag != .linux) return 0;
     var timestamp: std.os.linux.timespec = undefined;
@@ -1016,7 +1016,7 @@ const OpenAiStreamEncoder = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/openai.zig ----
-const test_protocol_bridge_tests_openai = struct {
+pub const test_protocol_bridge_tests_openai = struct {
     // `OpenAI` Chat Completions 编解码器的行为测试。
     //
     // 两张行为地图：无损双向往返（IR 作为中枢的硬契约），以及流式输出的形状约束 ——
@@ -1702,6 +1702,3 @@ const test_protocol_bridge_tests_openai = struct {
         );
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_openai);
-}

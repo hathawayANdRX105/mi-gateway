@@ -33,7 +33,7 @@ const EmptyByteStreamImpl = struct {
     fn deinit(_: *anyopaque) void {}
 };
 
-/// 拉取式字节流。返回的数据块不持有所有权，
+/// 拉取式字节流。返回的数据块不负责释放，
 /// 仅保证有效到下次调用；消费方必须在再次拉取前完成写入。
 pub const ByteStream = struct {
     context: *anyopaque,
@@ -224,7 +224,7 @@ pub const StreamedAccum = struct {
     first_token_at_ns: ?i96 = null,
 };
 
-/// 类型擦除的 RAII 资源，持有至请求上下文被销毁。
+/// 类型擦除的延迟释放资源，持有至请求上下文 `deinit`。
 pub const DropGuard = struct {
     context: *anyopaque,
     deinit_fn: *const fn (context: *anyopaque) void,
@@ -469,7 +469,7 @@ fn nowMs() i64 {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 pipeline/tests/pipeline.zig ----
-const test_pipeline_tests_pipeline = struct {
+pub const test_pipeline_tests_pipeline = struct {
     // 行为测试：覆盖有序阶段、路由归属信息、请求元数据抽取以及
     // 路由错误映射。测试使用真实的阶段 vtable 与响应流。
 
@@ -683,6 +683,3 @@ const test_pipeline_tests_pipeline = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_pipeline_tests_pipeline);
-}

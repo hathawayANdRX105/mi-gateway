@@ -146,13 +146,22 @@ pub const P2cSelector = struct {
         if (eligible.len == 0) return allocator.alloc(Scored, 0);
 
         const cfg = health.setting();
-        const weighted = try effectivePriors(allocator, eligible, health, cfg, sticky_channel_key, self.boost);
+
+        // 状态只取一次：每个候选一次 health.get（一次锁 + 一次哈希查找 + 一次 80B
+        // 按值拷贝），后续 effectivePriors / poolSignals / 打分循环都按索引复用这
+        // 份快照。同一次决策的所有因子共享同一个状态视图，也避免 ramp 用旧状态、
+        // likelihood 用新状态的不一致。
+        const states = try allocator.alloc(gateway_core.health.HealthState, eligible.len);
+        defer allocator.free(states);
+        for (eligible, states) |unit, *state| state.* = health.get(unit.meta.key);
+
+        const weighted = try effectivePriors(allocator, eligible, states, &cfg, sticky_channel_key, self.boost);
         defer allocator.free(weighted);
 
         var total_weight: f64 = 0;
         for (weighted) |entry| total_weight += entry.weight;
 
-        const signals = self.poolSignals(eligible, health, cfg);
+        const signals = self.poolSignals(eligible, states, &cfg);
         const digest_factors = if (self.digest) |table|
             try digestLatencyFactors(allocator, table, eligible, cfg.min_requests)
         else
@@ -162,9 +171,8 @@ pub const P2cSelector = struct {
         const out = try allocator.alloc(Scored, eligible.len);
 
         for (eligible, out, weighted, 0..) |unit, *score, weighted_entry, index| {
-            const state = health.get(unit.meta.key);
             const prior = normalizedPrior(weighted_entry.weight, total_weight, weighted_entry.ramp, eligible.len);
-            const likelihood = self.unitLikelihood(unit, state, index, signals, digest_factors);
+            const likelihood = self.unitLikelihood(unit, &states[index], index, signals, digest_factors);
             score.* = .{ .unit = unit, .prior = prior, .likelihood = likelihood };
         }
 
@@ -177,18 +185,23 @@ pub const P2cSelector = struct {
         max_tps: ?f64,
     };
 
-    fn poolSignals(self: *P2cSelector, eligible: []const *const RouteUnit, health: HealthTable, cfg: HealthSetting) PoolSignals {
+    fn poolSignals(
+        self: *P2cSelector,
+        eligible: []const *const RouteUnit,
+        states: []const gateway_core.health.HealthState,
+        cfg: *const HealthSetting,
+    ) PoolSignals {
         var best_latency: ?f64 = null;
         var max_permits: ?usize = null;
         var max_tps: ?f64 = null;
-        for (eligible) |unit| {
-            const latency = health.get(unit.meta.key).latency_ewma_ms;
+        for (eligible, states) |unit, state| {
+            const latency = state.latency_ewma_ms;
             if (latency > 0 and (best_latency == null or latency < best_latency.?)) best_latency = latency;
             if (self.concurrency.availablePermits(unit.channel_key)) |permits| {
                 if (max_permits == null or permits > max_permits.?) max_permits = permits;
             }
             if (cfg.enabled) {
-                const tps = health.get(unit.meta.key).tps_ema;
+                const tps = state.tps_ema;
                 if (max_tps == null or tps > max_tps.?) max_tps = tps;
             }
         }
@@ -199,7 +212,7 @@ pub const P2cSelector = struct {
     fn unitLikelihood(
         self: *P2cSelector,
         unit: *const RouteUnit,
-        state: gateway_core.health.HealthState,
+        state: *const gateway_core.health.HealthState,
         index: usize,
         signals: PoolSignals,
         digest_factors: ?[]f64,
@@ -281,7 +294,7 @@ fn eligibleUnits(
     return out.toOwnedSlice(allocator);
 }
 
-fn isExcluded(unit: *const RouteUnit, exclude: []const []const u8) bool {
+inline fn isExcluded(unit: *const RouteUnit, exclude: []const []const u8) bool {
     for (exclude) |key| if (std.mem.eql(u8, key, unit.meta.key)) return true;
     return false;
 }
@@ -289,21 +302,21 @@ fn isExcluded(unit: *const RouteUnit, exclude: []const []const u8) bool {
 fn effectivePriors(
     allocator: Allocator,
     eligible: []const *const RouteUnit,
-    health: HealthTable,
-    cfg: HealthSetting,
+    states: []const gateway_core.health.HealthState,
+    cfg: *const HealthSetting,
     sticky_channel_key: ?[]const u8,
     boost: f64,
 ) Allocator.Error![]Weighted {
     const out = try allocator.alloc(Weighted, eligible.len);
-    for (eligible, out) |unit, *weighted| {
-        const ramp = if (cfg.enabled) health.get(unit.meta.key).slowStartFactor(cfg.min_requests) else 1.0;
+    for (eligible, out, states) |unit, *weighted, state| {
+        const ramp = if (cfg.enabled) state.slowStartFactor(cfg.min_requests) else 1.0;
         const sticky = if (sticky_channel_key != null and std.mem.eql(u8, unit.channel_key, sticky_channel_key.?)) boost else 1.0;
         weighted.* = .{ .weight = @as(f64, @floatFromInt(unit.weight)) * ramp * sticky, .ramp = ramp };
     }
     return out;
 }
 
-fn normalizedPrior(weight: f64, total: f64, ramp: f64, count: usize) f64 {
+inline fn normalizedPrior(weight: f64, total: f64, ramp: f64, count: usize) f64 {
     return if (std.math.isFinite(total) and total > 0)
         weight / total
     else
@@ -453,7 +466,7 @@ fn compareP2C(
     return scored[best];
 }
 
-fn firstSeen(sampled: []const usize, index: usize) usize {
+inline fn firstSeen(sampled: []const usize, index: usize) usize {
     for (sampled, 0..) |value, position| if (value == index) return position;
     return std.math.maxInt(usize);
 }
@@ -461,7 +474,7 @@ fn firstSeen(sampled: []const usize, index: usize) usize {
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch.zig ----
-const test_dispatch_tests_dispatch = struct {
+pub const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
 
@@ -863,12 +876,9 @@ const test_dispatch_tests_dispatch = struct {
         try std_ct.testing.expectEqualStrings("low", picked.meta.key);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/p2c_selector.zig ----
-const test_dispatch_tests_p2c_selector = struct {
+pub const test_dispatch_tests_p2c_selector = struct {
     // P2C 选择器的可观察行为：先验×似然、采样下限、先验
     // 回退、防饥饿与慢启动斜坡折扣。
 
@@ -1295,16 +1305,13 @@ const test_dispatch_tests_p2c_selector = struct {
         try std_ct.testing.expect(share >= 0.44 and share <= 0.56);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_p2c_selector);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/p2c_token_load.zig ----
-const test_dispatch_tests_p2c_token_load = struct {
+pub const test_dispatch_tests_p2c_token_load = struct {
     // P2C token 负载折扣 —— 渠道的在飞 token 占用是决策层
     // 因子，会压低已经“吃掉自身 TPM”的渠道份额。
     //
-    // 注入确定性 rng（统计形态与 `tests/p2c_selector.rs` 一致）。通过
+    // 注入确定性 rng。通过
     // `P2cSelector.withToken` 挂载 token 预算；未挂载、渠道上限为 0
     // 或在飞数为 0 时，决策因子保持 1.0（回归
     // 守卫：分布与未挂载时逐字节一致）。
@@ -1457,15 +1464,12 @@ const test_dispatch_tests_p2c_token_load = struct {
         try std_ct.testing.expect(b_share >= 0.45 and b_share <= 0.55);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_p2c_token_load);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/p2c_tps.zig ----
-const test_dispatch_tests_p2c_tps = struct {
+pub const test_dispatch_tests_p2c_tps = struct {
     // P2C 第四个因子的统计案例（生成吞吐 `tps_ema`）。
     //
-    // 参考 `tests/p2c_token_load.rs` 的形态（假 rng 注入、`share_of` 采样）：
+    // 形态与 p2c token 负载测试一致（假 rng 注入、`shareOf` 采样）：
     // - 两个通道 TTFT 相等、吞吐为 2:1 ⇒ 低吞吐通道的
     //   份额明显低于先验；
     // - 两个通道的 `tps_ema` 都为 0（无观测）⇒ 份额收敛到先验，
@@ -1612,12 +1616,9 @@ const test_dispatch_tests_p2c_tps = struct {
         try std_ct.testing.expect(b_share >= 0.45 and b_share <= 0.55);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_p2c_tps);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/p2c_vs_brpc.zig ----
-const test_dispatch_tests_p2c_vs_brpc = struct {
+pub const test_dispatch_tests_p2c_vs_brpc = struct {
     // P2C 选择器与 brpc `p2c_ewma` 提案的对应关系
     // （apache/brpc#3340，尚未合并）。
     //
@@ -1987,12 +1988,9 @@ const test_dispatch_tests_p2c_vs_brpc = struct {
         try std_ct.testing.expect(b_share >= 0.45 and b_share <= 0.55);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_p2c_vs_brpc);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/selector_recall.zig ----
-const test_dispatch_tests_selector_recall = struct {
+pub const test_dispatch_tests_selector_recall = struct {
     // 候选池耗尽时的紧急召回：当所有已启用且未被排除的渠道
     // 都在冷却时，pick 会召回剩余冷却时间最短的渠道，
     // 而不是让调用方上报不可用错误。
@@ -2130,12 +2128,9 @@ const test_dispatch_tests_selector_recall = struct {
         try std_ct.testing.expect(table.coolingRemainingMs("a", t0) != null);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_selector_recall);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/selector_weighted.zig ----
-const test_dispatch_tests_selector_weighted = struct {
+pub const test_dispatch_tests_selector_weighted = struct {
     // `WeightedRandom` 选择器的行为测试（new-api 同层语义）。
     //
     // 固定的契约：静态权重是**唯一**决策输入（没有健康 /
@@ -2369,12 +2364,9 @@ const test_dispatch_tests_selector_weighted = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_selector_weighted);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/sticky_prior.zig ----
-const test_dispatch_tests_sticky_prior = struct {
+pub const test_dispatch_tests_sticky_prior = struct {
     // 粘性先验加成的统计与回归覆盖（设计
     // prompt-cache-sticky-routing §4/§5）：加成只进入**先验/采样**
     // 层 —— 后验似然与否决权（冷却/排除/禁用）保持
@@ -2820,6 +2812,3 @@ const test_dispatch_tests_sticky_prior = struct {
         try std_ct.testing.expect(!ctx.sticky_mismatch);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_sticky_prior);
-}

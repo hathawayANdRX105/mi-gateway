@@ -47,7 +47,7 @@
 //!
 //! ## 第三方来源说明
 //!
-//! 移植自 `algorchemy` 仓库 `src/sketch/tdigest.rs`（上游提交
+//! 移植自 `algorchemy` 仓库的 t-digest 实现（上游提交
 //! `2caccf43ab30f683b6985f991f99c59898e11367`，2026-10-11 同步）。
 //! 除本条第三方组件来源说明外，逻辑与上游一致 —— 任何改动都必须先通过
 //! `tests/tdigest.zig` 的交叉校验（同步上游升级时跑同一测试）。
@@ -234,7 +234,7 @@ fn clampF64(value: f64, low: f64, high: f64) f64 {
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/tdigest.zig ----
-const test_dispatch_tests_tdigest = struct {
+pub const test_dispatch_tests_tdigest = struct {
     // 第三方 t-digest 实现的差分测试与边界测试。
 
     const std_ct = @import("std");
@@ -385,6 +385,3 @@ const test_dispatch_tests_tdigest = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_tdigest);
-}

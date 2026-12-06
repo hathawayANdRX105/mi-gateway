@@ -11,7 +11,7 @@
 //! - `TokenInfo` / `UserInfo` 定义在本文件：闸门链需要它们，根模块又要重导出
 //!   链类型，放这里可避免循环 import；`gateway_gate.TokenInfo` 等公开路径不变。
 //! - 闸门内部字符串由 `GateCtx` 拥有。链通过时把 token
-//!   搬进 `RequestCtx`，并把所有权挂到 `RequestCtx.drop_guards`（`RequestCtx.deinit`
+//!   搬进 `RequestCtx`，并把释放责任挂到 `RequestCtx.drop_guards`（`RequestCtx.deinit`
 //!   不释放 `token` 字段，drop guard 是唯一的无泄漏出口）。
 
 const std = @import("std");
@@ -354,10 +354,10 @@ pub const GateChain = struct {
 };
 
 // ============================================================================
-// token 提升 —— 所有权移交给 RequestCtx（经 drop guard 释放）
+// token 提升 —— 字符串由 RequestCtx 经 drop guard 释放
 // ============================================================================
 
-/// `RequestCtx.requested_model` 的字符串所有权租约（与 token 同一手法）。
+/// `RequestCtx.requested_model` 的字符串释放租约（与 token 同一手法）。
 const ModelLease = struct {
     allocator: Allocator,
     model: []const u8,
@@ -369,8 +369,8 @@ fn releaseModelLease(context: *anyopaque) void {
     lease.allocator.destroy(lease);
 }
 
-/// 把解析出的模型名搬进 `RequestCtx.requested_model`，所有权交给 drop guard。
-/// `RequestCtx.grant_key` 的所有权租约：链把 GrantGate 取得的权益键
+/// 把解析出的模型名搬进 `RequestCtx.requested_model`，释放责任交给 drop guard。
+/// `RequestCtx.grant_key` 的释放租约：链把 GrantGate 取得的权益键
 /// 移到请求上下文，由 drop guard 在请求析构时释放。
 const GrantKeyLease = struct {
     allocator: Allocator,
@@ -417,10 +417,10 @@ fn promoteRequestedModel(gate_ctx: *GateCtx, request: *gateway_pipeline.RequestC
     request.requested_model = requested;
 }
 
-/// `RequestCtx.token` 的字符串所有权租约。
+/// `RequestCtx.token` 的字符串释放租约。
 ///
-/// `RequestCtx.deinit` 不释放 `token` 字段（它是不持有所有权的引用视图），因此链把 token 字符串
-/// 的所有权放在 drop guard 里：ctx 析构时一次性释放，不会漏也不会二次释放。
+/// `RequestCtx.deinit` 不释放 `token` 字段（它是不负责释放的引用视图），因此链把 token 字符串
+/// 的释放责任放在 drop guard 里：ctx 析构时一次性释放，不会漏也不会二次释放。
 const TokenLease = struct {
     allocator: Allocator,
     id: []const u8,
@@ -508,10 +508,8 @@ fn freeLeaseFields(
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
-    //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -651,7 +649,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -822,12 +820,9 @@ const test_gate_tests_gate = struct {
         try std_ct.testing.expectEqualStrings("gpt-4*", allowed[0]);
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}
 
 // ---- 同文件测试，来源于 gate/tests/quota_prehold.zig ----
-const test_gate_tests_quota_prehold = struct {
+pub const test_gate_tests_quota_prehold = struct {
     // `gateway_gate` 预扣回归测试 —— 账本支撑的 `QuotaGate`。
     //
     // 钉住预扣接线（`QuotaGate` + ledger + 后续闸门拒绝时 `GateChain` 释放）：
@@ -838,8 +833,6 @@ const test_gate_tests_quota_prehold = struct {
     //    （原子性在账本锁内，顺序重读账本是对并发情形的忠实代理）。
     // 2. `quota_hold_released_when_later_gate_rejects` —— `QuotaGate` 后面跟一个永远
     //    拒绝的闸门：拒绝后账本余额必须完全恢复（available == 原始值），即预扣不滞留。
-    //
-    // （`tests/quota_prehold.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -1073,6 +1066,3 @@ const test_gate_tests_quota_prehold = struct {
         try std_ct.testing.expectEqual(cost, ledger.available("u1", "1"));
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_quota_prehold);
-}

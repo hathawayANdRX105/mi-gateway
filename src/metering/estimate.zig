@@ -201,8 +201,7 @@ pub fn estimatePromptDetail(allocator: Allocator, body: std.json.Value) Allocato
 }
 
 /// 请求体的 prompt 侧预扫描，供 forward 各阶段使用：发送前的 token 预算估算
-/// （`stage.rs`）、结算时的 usage 回退（`stage_telemetry.rs`）与校准侧记录（需要
-/// 分解）。
+/// （forward 阶段）、结算时的 usage 回退与校准侧记录（需要分解）。
 ///
 /// 代价：一次 UTF-8 检查 + 一次 JSON 解析 + 一次树遍历 = 体字节 O(n)，单次树分配。
 /// 非 UTF-8 或非法 JSON ⇒ 零估算。提取出的文本用字符类权重定价；没有可识别可计费
@@ -713,7 +712,7 @@ fn stripPrefix(text: []const u8, prefix: []const u8) ?[]const u8 {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/estimate.zig 的就地测试 ----
-const test_metering_tests_estimate = struct {
+pub const test_metering_tests_estimate = struct {
     // 估算测试 —— token 估算（逐项平移自原测试套件）。
 
     const std_ct = @import("std");
@@ -1208,6 +1207,3 @@ const test_metering_tests_estimate = struct {
         );
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_estimate);
-}

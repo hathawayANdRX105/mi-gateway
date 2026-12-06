@@ -125,10 +125,10 @@ pub const ProxyPool = struct {
 
     /// 整体替换快照：重建 channel 索引。
     ///
-    /// 接管 `snapshot` 的所有权。分配失败时
+    /// `snapshot` 由本池负责释放。分配失败时
     /// 保留旧索引并释放快照——安装是管理面操作，不能让一次 OOM 使进程崩溃。
     pub fn install(self: *ProxyPool, snapshot: ProxySnapshot) void {
-        // `buildIndex` 接管快照所有权；失败时它已释放全部节点，不能再释放一次。
+        // `buildIndex` 负责释放快照；失败时它已释放全部节点，不能再释放一次。
         const new_index = buildIndex(self.allocator, snapshot) catch |err| {
             std.log.scoped(.gateway_proxy).err("proxy pool install failed: {s}", .{@errorName(err)});
             return;
@@ -215,7 +215,7 @@ fn nodeLessThan(_: void, a: *NodeRef, b: *NodeRef) bool {
     return a.node.id < b.node.id;
 }
 
-/// 构建索引并接管 `snapshot` 的节点所有权。
+/// 构建索引，`snapshot` 的节点由索引负责释放。
 fn buildIndex(allocator: Allocator, snapshot: ProxySnapshot) Allocator.Error!*Index {
     var owned = snapshot;
 

@@ -17,7 +17,7 @@
 //! 任何引擎模块 —— 正是这一点让契约面保持 wasm-safe、不让实现重新长
 //! 回表面里。
 //!
-//! Zig 移植：仅依赖 `std`（JSON、base64、Uri、格式化、原子锁）。模块内用相对
+//! 本模块仅依赖 `std`（JSON、base64、Uri、格式化、原子锁）。模块内用相对
 //! 文件 import，因此 build.zig 只需为本模块（名 `gateway_core`）指定
 //! `root_source_file = src/core/root.zig`，无需任何 import 依赖。
 //!
@@ -114,4 +114,11 @@ pub const UserRecord = records.UserRecord;
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(errors.test_core_tests_error_status);
+    std.testing.refAllDecls(failure_scope.test_core_tests_failure_scope);
+    std.testing.refAllDecls(failure_scope.test_dispatch_tests_dispatch_filters);
+    std.testing.refAllDecls(protocol.test_core_tests_protocol_path);
+    std.testing.refAllDecls(records.channel.test_core_tests_channel_settings);
 }

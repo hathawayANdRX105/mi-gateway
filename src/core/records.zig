@@ -5,7 +5,7 @@
 //!
 //! 每个记录自带 `fromJson` / `toJson`，逐字段映射 **camelCase 线上键名**
 //!（缺省字段用文档默认值，未知键忽略）。字符串一律复制进调用方传入的
-//! allocator，`deinit` 负责释放，所有权因此是显式的。
+//! allocator，`deinit` 负责释放，分配/释放责任因此是显式的。
 //!
 //! ## 子模块
 //!
@@ -115,7 +115,7 @@ pub fn dupeValue(comptime T: type, value: T, allocator: Allocator) Allocator.Err
 
 /// UTC 时间戳，毫秒精度。
 ///
-/// 线上形状是 RFC3339（`toRfc3339` / `parse`）；毫秒以下的纳秒位在移植中截断
+/// 线上形状是 RFC3339（`toRfc3339` / `parse`）；毫秒以下的纳秒位被截断
 /// ——数据面只用到毫秒级时间。解析时区偏移（`Z` / `±HH:MM`）并归一化到 UTC。
 pub const DateTime = struct {
     unix_ms: i64,
@@ -260,7 +260,7 @@ fn civilFromDays(days_in: i64) Civil {
 }
 
 // ============================================================================
-// 所有权辅助
+// 字符串复制辅助
 // ============================================================================
 
 pub fn dupe(allocator: Allocator, text: []const u8) Allocator.Error![]const u8 {
@@ -314,7 +314,7 @@ pub fn dupeRawMap(
         const value = try dupe(allocator, entry.value_ptr.*);
         errdefer free(allocator, value);
 
-        // put 成功后，键和值的所有权一起交给 out。
+        // put 成功后，键和值的释放责任一起交给 out。
         try out.put(allocator, key, value);
     }
     return out;

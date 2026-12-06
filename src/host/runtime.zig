@@ -116,12 +116,12 @@ pub const Runtime = struct {
         errdefer gateway.grant_snapshot.discard(grant_generation);
 
         // 派发器先发布：它会让新目录的每渠道并发 / token 预算先注册，失败时
-        // 旧目录保持不变（所有权归调用方）。
+        // 旧目录保持不变（新目录归还调用方）。
         try gateway.dispatcher.setSnapshot(fetched.dispatch);
         fetched.dispatch_owned = false;
 
         // 发布阶段只有在独占锁上等待读者，不再有分配失败点。字段移进代后清除
-        // 目录的所有权标记，`defer fetched.deinit` 不会再释放它们。
+        // 目录的归属标记，`defer fetched.deinit` 不会再释放它们。
         token_generation.* = fetched.tokens;
         fetched.tokens_owned = false;
         gateway.token_snapshot.publish(token_generation);
@@ -254,7 +254,7 @@ pub fn assemble(
     direct.* = assembly.DirectEgress.init(snapshot_allocator, io);
     errdefer direct.deinit();
 
-    // `SharedSnapshot.init` 装箱字段的副本；把对应所有权标记清零，目录的
+    // `SharedSnapshot.init` 装箱字段的副本；把对应归属标记清零，目录的
     // `deinit` 就不会再释放同一份 map。
     const token_cell = try assembly.SharedSnapshot(assembly.TokenSnapshot).init(snapshot_allocator, catalog.tokens);
     catalog.tokens_owned = false;

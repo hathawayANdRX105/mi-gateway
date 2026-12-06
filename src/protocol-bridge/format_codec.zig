@@ -54,7 +54,7 @@ fn StreamEncoderImpl(comptime T: type) type {
 /// 生命周期：逐事件调用 `encodeEvent`，流结束时调用一次 `finish`（发出块结束/收尾帧）。
 /// 同一流的调用共享状态；两条流必须各自取 `streamEncoder()`，状态绝不串流。
 ///
-/// 所有权：编码器实例由 `streamEncoder()` 分配，调用方必须调用
+/// 释放责任：编码器实例由 `streamEncoder()` 分配，调用方必须调用
 /// [`StreamEncoder.deinit`] 释放。
 pub const StreamEncoder = struct {
     context: *anyopaque,
@@ -299,7 +299,7 @@ pub const FormatRegistry = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/format_codec.zig ----
-const test_protocol_bridge_tests_format_codec = struct {
+pub const test_protocol_bridge_tests_format_codec = struct {
     // `FormatRegistry` 两跳路由行为测试：方向隔离、零转换透传、未注册错误、
     // 每条流的编码器状态隔离。
     //
@@ -616,12 +616,9 @@ const test_protocol_bridge_tests_format_codec = struct {
         try testing.expectEqualStrings("payload", events[0].text_delta.text);
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_format_codec);
-}
 
 // ---- 合并自 protocol-bridge/tests/registry_defaults.zig ----
-const test_protocol_bridge_tests_registry_defaults = struct {
+pub const test_protocol_bridge_tests_registry_defaults = struct {
     // 四格式编解码器经注册表组合的集成测试。
     //
     // `tests/format_codec.zig` 用假编解码器验证注册表的派发语义；本文件换上
@@ -880,6 +877,3 @@ const test_protocol_bridge_tests_registry_defaults = struct {
         try testing.expectEqual(@as(i64, 80), codec_kit.intField(claude_usage, "cache_read_input_tokens").?);
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_registry_defaults);
-}

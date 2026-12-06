@@ -69,9 +69,20 @@ pub const Usage = ir.Usage;
 pub const ProtocolBridgeStage = stage.ProtocolBridgeStage;
 
 // ============================================================================
-// 测试与实现同文件：各功能文件末尾的 `test_*` 容器由本模块的 import 图发现。
+// 测试与实现同文件：各功能文件的 `test_*` 容器在此统一引用，文件内不再各自声明 test 块。
 // ============================================================================
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(claude.test_protocol_bridge_tests_claude);
+    std.testing.refAllDecls(error_mapping.test_protocol_bridge_tests_error_mapping);
+    std.testing.refAllDecls(format_codec.test_protocol_bridge_tests_format_codec);
+    std.testing.refAllDecls(format_codec.test_protocol_bridge_tests_registry_defaults);
+    std.testing.refAllDecls(gemini.test_protocol_bridge_tests_gemini);
+    std.testing.refAllDecls(ir.test_protocol_bridge_tests_ir);
+    std.testing.refAllDecls(openai.test_protocol_bridge_tests_openai);
+    std.testing.refAllDecls(responses.test_protocol_bridge_tests_responses);
+    std.testing.refAllDecls(sse.test_protocol_bridge_tests_sse_scanner);
 }

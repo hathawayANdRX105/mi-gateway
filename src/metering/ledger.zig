@@ -284,7 +284,7 @@ pub const MemoryLedger = struct {
             allocationFailed();
         };
 
-        // 命中已有条目时只释放本次探测键；新条目则把 owned 所有权转交给表。
+        // 命中已有条目时只释放本次探测键；新条目则把 owned 交给表负责释放。
         if (gop.found_existing) {
             self.allocator.free(owned);
         } else {
@@ -302,7 +302,7 @@ fn allocationFailed() noreturn {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/ledger.zig 的就地测试 ----
-const test_metering_tests_ledger = struct {
+pub const test_metering_tests_ledger = struct {
     // 账本测试 —— 验证 prehold、settle 与 release（逐项平移自原测试套件）。
 
     const std_ct = @import("std");
@@ -613,6 +613,3 @@ const test_metering_tests_ledger = struct {
         try std_ct.testing.expectEqual(@as(i64, expected), ledger.available("user1", "tok1"));
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_ledger);
-}

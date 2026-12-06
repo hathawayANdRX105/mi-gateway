@@ -25,7 +25,7 @@ pub const status_enabled: u8 = 1;
 /// `units` 是展开后的路由单元列表（每个渠道 key 一条）；`channels` 以
 /// `ChannelRecord.meta.key` 为键，携带转发细节（base URL、keys、协议族、settings）。
 ///
-/// 所有权：快照拥有 `units` 与 `channels` 中的每个记录；`deinit` 全部释放。
+/// 释放责任：快照负责释放 `units` 与 `channels` 中的每个记录，`deinit` 全部释放。
 pub const Snapshot = struct {
     allocator: Allocator,
     units: std.ArrayListUnmanaged(records.RouteUnitRecord) = .empty,
@@ -49,12 +49,12 @@ pub const Snapshot = struct {
         self.channels.deinit();
     }
 
-    /// 追加一个路由单元（接管所有权）。
+    /// 追加一个路由单元（记录由快照负责释放）。
     pub fn addUnit(self: *Snapshot, unit: records.RouteUnitRecord) Allocator.Error!void {
         try self.units.append(self.allocator, unit);
     }
 
-    /// 插入或替换一个渠道（接管记录所有权；键复制自 `meta.key`）。
+    /// 插入或替换一个渠道（记录由快照负责释放；键复制自 `meta.key`）。
     pub fn setChannel(self: *Snapshot, record: records.ChannelRecord) Allocator.Error!void {
         const key = try self.allocator.dupe(u8, record.meta.key);
         errdefer self.allocator.free(key);

@@ -1,6 +1,6 @@
 //! P4 通道级请求体重写：inject 补默认值，drop 删字段。
 //!
-//! 对齐 api-hub `_inject_body`（:257-287）的语义：**客户端显式发送的字段优先；
+//! 语义约定：**客户端显式发送的字段优先；
 //! 注入只补默认值**；`drop_fields` 列出通道不支持的字段，它们在注入**之后**被
 //! 删除 —— 因此同时出现在 `fields` 与 `drop_fields` 的键最终被删除，drop 绝不会
 //! 复活通道不支持的键。
@@ -73,13 +73,12 @@ pub fn rewriteBody(allocator: Allocator, body: []const u8, spec: *const InjectSp
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/rewrite_body.zig ----
-const test_gate_tests_rewrite_body = struct {
+pub const test_gate_tests_rewrite_body = struct {
     // `gateway_gate` 的 `rewrite_body` 集成测试 —— 通道级 body inject/drop。
     //
     // 目的：钉住 [`rewriteBody`] 已实现的语义 —— 只在客户端没有显式发送的键上注入默认
     // 值，随后删除 `drop_fields`，非 JSON 对象 body 逐字节透传。
     //
-    // （`tests/rewrite_body.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -221,6 +220,3 @@ const test_gate_tests_rewrite_body = struct {
         );
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_rewrite_body);
-}

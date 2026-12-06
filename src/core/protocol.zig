@@ -59,7 +59,7 @@ pub const RequestPath = union(enum) {
     ///
     /// 先归一化掉查询串与尾斜杠，调用方可以直接传原样 URI path。
     ///
-    /// 所有权：Gemini 形状携带的模型名复制进 `allocator`，用 [`RequestPath.deinit`]
+    /// Gemini 形状携带的模型名由 `allocator` 分配，用 [`RequestPath.deinit`]
     /// 释放。
     pub fn parse(allocator: Allocator, raw_path: []const u8) Allocator.Error!RequestPath {
         const path = if (std.mem.indexOfScalar(u8, raw_path, '?')) |index| raw_path[0..index] else raw_path;
@@ -189,7 +189,7 @@ test "从 url 提取 gemini 模型与 stream 标记" {
 const __colocated_test_namespace = @This();
 
 // ---- 从 core/tests/protocol_path.zig 迁入的就近测试 ----
-const test_core_tests_protocol_path = struct {
+pub const test_core_tests_protocol_path = struct {
     // `RequestPath.parse` / `protocol` —— 入站 URL 分类。
     //
     // 验收：每个被守卫的数据面路径形状映射到它说的方言；兜底保持 `OpenAI`；Gemini
@@ -328,6 +328,3 @@ const test_core_tests_protocol_path = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_core_tests_protocol_path);
-}

@@ -118,7 +118,7 @@ fn mapDispatchError(allocator: Allocator, dispatch_error: dispatcher.DispatchErr
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/assemble.zig ----
-const test_dispatch_tests_assemble = struct {
+pub const test_dispatch_tests_assemble = struct {
     // 在 dispatch 模块的导入边界内，对门链 + 调度 + 转发 + 协议出口形态
     // 做装配集成测试。
     //
@@ -349,12 +349,9 @@ const test_dispatch_tests_assemble = struct {
         try std_ct.testing.expectEqual(@as(u16, 401), response.status);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_assemble);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch.zig ----
-const test_dispatch_tests_dispatch = struct {
+pub const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
 
@@ -559,12 +556,9 @@ const test_dispatch_tests_dispatch = struct {
         try std_ct.testing.expectEqualStrings("ch1", ctx.selected_channel_name.?);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch);
-}
 
 // ---- 就近放置的测试，来源 dispatch/tests/sticky_table.zig ----
-const test_dispatch_tests_sticky_table = struct {
+pub const test_dispatch_tests_sticky_table = struct {
     // 粘性键构造、TTL/容量行为，以及 DispatchStage 的查找接线。
 
     const std_ct = @import("std");
@@ -658,6 +652,3 @@ const test_dispatch_tests_sticky_table = struct {
         try std_ct.testing.expect((try stage.stickyChannelFor(a, &no_model)) == null);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_sticky_table);
-}

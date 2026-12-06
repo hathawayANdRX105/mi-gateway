@@ -129,7 +129,7 @@ fn daysFromCivil(date: CivilDate) i64 {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 forward/tests/classify_status.zig ----
-const test_forward_tests_classify_status = struct {
+pub const test_forward_tests_classify_status = struct {
     // 与 core 的状态分类保持一致，并覆盖 Retry-After 的解析边界。
 
     const std_ct = @import("std");
@@ -199,6 +199,3 @@ const test_forward_tests_classify_status = struct {
         try std_ct.testing.expect(forward.status.parseRetryAfterMs("not a date", now_ms) == null);
     }
 };
-test {
-    std.testing.refAllDecls(test_forward_tests_classify_status);
-}

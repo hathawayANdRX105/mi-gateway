@@ -46,9 +46,9 @@ const BodyReadOutcome = union(enum) {
     failure: NormalizedError,
 };
 
-/// 合并头而不接管其字符串所有权；同名时首个胜出，
+/// 合并头而不负责其字符串释放；同名时首个胜出，
 /// 大小写不敏感，顺序为：渠道覆盖、适配器认证、客户端。
-/// 返回切片归 `allocator` 所有；借用的字符串在同步的
+/// 返回切片归 `allocator` 所有；字符串不负责释放，在同步的
 /// `Egress.execute` 调用期间保持有效。
 pub fn mergeHeaders(
     allocator: Allocator,
@@ -108,19 +108,8 @@ pub fn forwardOnce(
     };
 
     const url_model = try resolveUpstreamModel(allocator, request_body, task.candidate.upstream_model);
-    const extra_headers = try adapter.extraHeadersFromSettings(allocator, &task.candidate.settings);
-    errdefer adapter.freeHeaders(allocator, extra_headers);
 
-    var prepared = try adapter.prepare(
-        allocator,
-        task.candidate,
-        task.path,
-        task.candidate.provider_type,
-        task.inbound,
-        task.stream,
-        url_model,
-        extra_headers,
-    );
+    var prepared = try prepareForward(allocator, task, url_model);
     defer prepared.deinit(allocator);
 
     const merged_headers = try mergeHeaders(allocator, &prepared, task.headers);
@@ -164,6 +153,29 @@ pub fn forwardOnce(
     }
 
     return translateWholeResponse(allocator, &upstream_response, formats, upstream, inbound);
+}
+
+/// 提取 prepare 的构造过程，使 `extra_headers` 的 errdefer 作用域止于本函数返回；
+/// 否则 `forwardOnce` 里 `prepare` 成功后的 errdefer 会与 `prepared.deinit` 叠加，
+/// 在后续步骤（mergeHeaders / egress）失败时把 extra_headers 释放两次。
+fn prepareForward(
+    allocator: Allocator,
+    task: *const ForwardTask,
+    url_model: []const u8,
+) Allocator.Error!adapter.PreparedRequest {
+    const extra_headers = try adapter.extraHeadersFromSettings(allocator, &task.candidate.settings);
+    errdefer adapter.freeHeaders(allocator, extra_headers);
+
+    return try adapter.prepare(
+        allocator,
+        task.candidate,
+        task.path,
+        task.candidate.provider_type,
+        task.inbound,
+        task.stream,
+        url_model,
+        extra_headers,
+    );
 }
 
 fn rewriteUpstreamModel(
@@ -339,7 +351,7 @@ fn normalizedFailure(status_code: u16, retryable: bool, message: []const u8) Nor
 
 const __colocated_test_namespace = @This();
 
-const test_forward_tests_pipeline = struct {
+pub const test_forward_tests_pipeline = struct {
     const std_ct = std;
     const testing = std_ct.testing;
     const pipeline = __colocated_test_namespace;
@@ -934,7 +946,3 @@ const test_forward_tests_pipeline = struct {
         try testing.expect((try stream.next()) == null);
     }
 };
-
-test {
-    std.testing.refAllDecls(test_forward_tests_pipeline);
-}

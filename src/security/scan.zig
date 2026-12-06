@@ -104,7 +104,7 @@ pub const WordFilter = struct {
             max_pattern_len = @max(max_pattern_len, word.len);
         }
 
-        // 列表转成切片后，patterns 数组的所有权交给 self。
+        // 列表转成切片后，patterns 数组由 self 负责释放。
         self.patterns = try patterns.toOwnedSlice(gpa);
         self.max_pattern_len = max_pattern_len;
 
@@ -344,7 +344,7 @@ pub const StreamFilter = struct {
     pending: std.ArrayList(u8) = .empty,
 
     /// 从共享的 [`WordFilter`] 创建流式过滤器。本结构只持有指向它的
-    /// 指针，不共享所有权，因此过滤器必须比流式过滤器活得更久。
+    /// 指针，不共享释放责任，因此过滤器必须比流式过滤器活得更久。
     pub fn init(gpa: std.mem.Allocator, filter: *const WordFilter) StreamFilter {
         return .{ .gpa = gpa, .filter = filter };
     }
@@ -400,7 +400,7 @@ pub const StreamFilter = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 从 security/tests/filter.zig 就地放置的测试 ----
-const test_security_tests_filter = struct {
+pub const test_security_tests_filter = struct {
     // 过滤词测试 —— `WordFilter` 一次性过滤，以及 `StreamFilter` 跨块流式过滤。
     //
     // 断言的是消费者可观察的契约：过滤后的输出和零分配快速路径。
@@ -461,7 +461,7 @@ const test_security_tests_filter = struct {
         defer filter.deinit();
         try std_ct.testing.expect(filter.isEmpty());
 
-        // 没有匹配时，过滤器返回的切片不持有所有权（零分配）。
+        // 没有匹配时，过滤器返回的切片不负责释放（零分配）。
         const text = "Hello world";
         const result = try filter.filter(gpa, text);
         defer result.deinit(gpa);
@@ -615,6 +615,3 @@ const test_security_tests_filter = struct {
         try expectDrive(&.{}, "***", &.{ "hello ", "world" }, "hello world");
     }
 };
-test {
-    std.testing.refAllDecls(test_security_tests_filter);
-}

@@ -33,7 +33,7 @@ const scanner = @import("scanner.zig");
 /// 记录身份（去重键 / schema 版本 / origin / 时间戳）**不**在这里赋值：sink 实现
 /// 在持久化时赋值，唯一性与去重属于事件消费方。
 ///
-/// `allocator` 拥有返回事件里的全部字符串（所有权显式交给调用方），
+/// `allocator` 分配返回事件里的全部字符串，释放责任交给调用方，
 /// 调用方用 [`UsageEvent.deinit`] 释放。
 pub fn settleEvent(
     allocator: Allocator,
@@ -109,10 +109,8 @@ pub fn settleEvent(
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/settle_group.zig 的就地测试 ----
-const test_metering_tests_settle_group = struct {
-    // settle / sink 测试 —— 组感知的计价链，以及落结算产物的通道
-    // （`tests/settle_group.rs` 的逐项平移）。
-    //
+pub const test_metering_tests_settle_group = struct {
+    // settle / sink 测试 —— 组感知的计价链，以及落结算产物的通道。
     // 覆盖三种行为：
     // 1. `settleEvent` 把 `group` 透传给 `PriceTable.lookup` 并把 `group_ratio` 乘进
     //    成本（库层证据：此前断开的组倍率链确实接通了）；
@@ -148,7 +146,7 @@ const test_metering_tests_settle_group = struct {
 
     /// 内存 sink mock（与应用侧实现同形状）：可以收集结算产物。
     ///
-    /// `submit` 拿到的事件不持有所有权：mock 深拷贝并拥有副本，调用方随后仍释放自己的事件。
+    /// `submit` 拿到的事件不负责释放：mock 深拷贝并拥有副本，调用方随后仍释放自己的事件。
     const VecSink = struct {
         allocator: std_ct.mem.Allocator,
         events: std_ct.ArrayList(UsageEvent) = .empty,
@@ -295,6 +293,3 @@ const test_metering_tests_settle_group = struct {
         );
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_settle_group);
-}

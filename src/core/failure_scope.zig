@@ -75,7 +75,7 @@ test "上下文溢出匹配忽略大小写且限定状态码" {
 const __colocated_test_namespace = @This();
 
 // ---- 从 core/tests/failure_scope.zig 迁入的就近测试 ----
-const test_core_tests_failure_scope = struct {
+pub const test_core_tests_failure_scope = struct {
     // P1-B 渠道相关性分类场景登记（断言在 P1-B 落地时填入）。
     //
     // 预期：401/403（凭据）、404（渠道缺此模型）→ [`FailureScope.channel`] —— 另一
@@ -83,9 +83,6 @@ const test_core_tests_failure_scope = struct {
     // 都失败。5xx/429 不由 `classify_channel_scope` 处理：可重试分类已由
     // `gateway_forward::status::classify_status` 决定，这个函数只消费 4xx。
     //
-    // 重试循环内的降级行为（切换 / 仅在最后候选透传 / Neutral 上报）由
-    // `channel_downgrade.rs` 覆盖；端到端双渠道降级由
-    // `bin/api/tests/route_resolution.rs` P0-2 覆盖。
 
     const std_ct = @import("std");
 
@@ -109,12 +106,9 @@ const test_core_tests_failure_scope = struct {
         }
     }
 };
-test {
-    std.testing.refAllDecls(test_core_tests_failure_scope);
-}
 
 // ---- 从 dispatch/tests/dispatch_filters.zig 迁入的就近测试 ----
-const test_dispatch_tests_dispatch_filters = struct {
+pub const test_dispatch_tests_dispatch_filters = struct {
     const std_ct = @import("std");
 
     // ---------------------------------------------------------------------------
@@ -130,6 +124,3 @@ const test_dispatch_tests_dispatch_filters = struct {
         try std_ct.testing.expect(!isContextOverflow(400, "invalid api key format"));
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch_filters);
-}

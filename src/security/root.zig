@@ -6,7 +6,7 @@
 //! ## 核心类型
 //!
 //! - [`scan.WordFilter`]：在真正的 Aho-Corasick 自动机上执行一次性文本过滤，
-//!   未匹配时不分配响应体（返回借用结果）。
+//!   未匹配时不分配响应体（返回不负责释放的结果）。
 //! - [`scan.StreamFilter`]：跨块流式过滤；保留尾部以捕获跨越块边界的词。
 //!
 //! ## 接线
@@ -35,4 +35,8 @@ pub const FilterConfig = wordlist.FilterConfig;
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(scan.test_security_tests_filter);
+    std.testing.refAllDecls(wordlist.test_security_tests_filter);
 }

@@ -253,7 +253,7 @@ pub const ResponseCache = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 cache/tests/cache.zig 的就地测试 ----
-const test_cache_tests_cache = struct {
+pub const test_cache_tests_cache = struct {
     // `gateway-cache` 行为测试：有界容量（LRU）、TTL 过期、空闲回收、
     // 加权字节上限、键隔离，以及响应缓存的存储/查询和超大小/字节预算防护。
     // 纯内存测试，使用真实时钟并留出充足余量；CI 直接运行这些测试。
@@ -464,12 +464,9 @@ const test_cache_tests_cache = struct {
         try std_ct.testing.expectEqual(@as(u64, 1), stats.misses);
     }
 };
-test {
-    std.testing.refAllDecls(test_cache_tests_cache);
-}
 
 // ---- 来自 cache/tests/hash_consistency.zig 的就地测试 ----
-const test_cache_tests_hash_consistency = struct {
+pub const test_cache_tests_hash_consistency = struct {
     // 哈希候选比较的共享测试框架。
     //
     // 候选算法、送入每个哈希的精确字节布局和样本语料集中在一处定义，
@@ -762,8 +759,7 @@ const test_cache_tests_hash_consistency = struct {
     // 碰撞和隔离检查。跨进程稳定性是一项声明的策略
     // （`isCrossProcessStable`），单独断言，因为它无法在单个进程内观察。
     //
-    // Zig 移植将候选替换为 Zig 标准库可提供的实现；哈希
-    // 测试框架内联于下方。
+    // 候选只使用 Zig 标准库可提供的哈希；测试框架内联于下方。
 
     const std_ct = @import("std");
 
@@ -876,7 +872,3 @@ const test_cache_tests_hash_consistency = struct {
         try std_ct.testing.expect(Algorithm.blake3_256.isCrossProcessStable() and Algorithm.xxh3_128.isCrossProcessStable());
     }
 };
-
-test {
-    std.testing.refAllDecls(test_cache_tests_hash_consistency);
-}

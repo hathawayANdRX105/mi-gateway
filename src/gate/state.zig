@@ -30,7 +30,7 @@ pub const StateGate = struct {
 
         // 1. 查询用户
         const user_key = gate_ctx.user_key orelse return .auth_skipped;
-        // 租约覆盖用户记录读取与后续字符串复制（记录借用快照存储）。
+        // 租约覆盖用户记录读取与后续字符串复制（记录引用快照存储）。
         const users_lease = self.users.acquire();
         defer users_lease.release();
         const user_record = users_lease.value.lookup(user_key) orelse return .user_not_found;
@@ -86,10 +86,9 @@ pub const StateGate = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 同文件测试，来源于 gate/tests/gate.zig ----
-const test_gate_tests_gate = struct {
+pub const test_gate_tests_gate = struct {
     // `gateway_gate` 集成测试 —— 七个闸门 + 链顺序。
     //
-    // （`tests/gate.rs` 的逐项平移。）
 
     const std_ct = @import("std");
 
@@ -229,7 +228,7 @@ const test_gate_tests_gate = struct {
     }
 
     // ---------------------------------------------------------------------------
-    // 7. concurrency —— RAII 槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
+    // 7. concurrency —— defer 归还槽：ctx 析构时归还 / 满槽 RateLimited / 未注册放行
     // ---------------------------------------------------------------------------
 
     // 构造带 `SelectedRoute` 的 `RequestCtx`（concurrency 是派发后闸门；handle 需要
@@ -327,6 +326,3 @@ const test_gate_tests_gate = struct {
         token_snapshot.deinit();
     }
 };
-test {
-    std.testing.refAllDecls(test_gate_tests_gate);
-}

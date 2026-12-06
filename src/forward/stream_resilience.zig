@@ -148,7 +148,7 @@ pub const BufferedStream = struct {
 const __colocated_test_namespace = @This();
 
 // ---- 新增：窗口/实时两阶段状态机回归 ----
-const test_forward_tests_stream_resilience = struct {
+pub const test_forward_tests_stream_resilience = struct {
     const std_ct = @import("std");
 
     const sse_done = "data: [DONE]\n\n";
@@ -275,6 +275,3 @@ const test_forward_tests_stream_resilience = struct {
         try std_ct.testing.expectEqualStrings("upstream reset", drain.broken.message);
     }
 };
-test {
-    std.testing.refAllDecls(test_forward_tests_stream_resilience);
-}

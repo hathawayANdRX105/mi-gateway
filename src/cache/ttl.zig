@@ -83,9 +83,9 @@ fn keyKindOf(comptime K: type) KeyKind {
 /// 因此即使值仍在映射中，查询也可能未命中 —— TTL
 /// 是最终判断依据，容量驱逐只保证容量上限。
 ///
-/// 所有权：`insert` 复制键，调用方保留原键；`value` 始终被消费，失败时由存储
-/// 负责释放。`get` 返回一个独立拥有的副本，调用方必须按值自身的生命周期
-/// 释放它（减少引用计数，或调用 `gpa.free`）。
+/// 释放责任：`insert` 复制键，调用方保留原键；`value` 始终被消费，失败时由存储
+/// 负责释放。`get` 返回一个独立副本，由调用方负责释放它
+/// （减少引用计数，或调用 `gpa.free`）。
 pub fn TtlCache(comptime K: type, comptime V: type) type {
     return struct {
         const Self = @This();
@@ -283,7 +283,7 @@ pub fn TtlCache(comptime K: type, comptime V: type) type {
         /// 由此表达。
         ///
         /// 键会被复制；调用方保留
-        /// 原键的所有权。`value` 会被消费，发生错误时也会被释放。
+        /// 原键。`value` 会被消费，发生错误时也会被释放。
         pub fn insert(self: *Self, key: K, value: V) std.mem.Allocator.Error!void {
             errdefer freeValue(self.gpa, value);
 
@@ -514,7 +514,7 @@ pub fn TtlCache(comptime K: type, comptime V: type) type {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 cache/tests/cache.zig 的就地测试 ----
-const test_cache_tests_cache = struct {
+pub const test_cache_tests_cache = struct {
     // `gateway-cache` 行为测试：有界容量（LRU）、TTL 过期、空闲回收、
     // 加权字节上限、键隔离，以及响应缓存的存储/查询和超大小/字节预算防护。
     // 纯内存测试，使用真实时钟并留出充足余量；CI 直接运行这些测试。
@@ -767,6 +767,3 @@ const test_cache_tests_cache = struct {
         try std_ct.testing.expectEqual(@as(u64, 2), c.stats().misses);
     }
 };
-test {
-    std.testing.refAllDecls(test_cache_tests_cache);
-}

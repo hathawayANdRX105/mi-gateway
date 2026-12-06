@@ -174,7 +174,7 @@ pub const JsonBoolOrString = union(enum) {
 
 /// 一批分享链接的解析结果：成功与失败分开收集。
 ///
-/// 为什么不是 `Vec<Result<..>>`：调用方（订阅 / 批量导入）需要分别计数与展示；
+/// 为什么不是「每条一个可失败结果」的数组：调用方（订阅 / 批量导入）需要分别计数与展示；
 /// 分开省掉一次 partition。`failures` 的第一个元素是**掩码后**的原始行 —— 原文
 /// 含密码与 UUID，绝不能进日志或前端。
 pub const ShareLinkBatch = struct {
@@ -337,7 +337,7 @@ fn parseVmessDialect(allocator: Allocator, link: []const u8) Allocator.Error!Par
     const port = owned.port.toPort() orelse
         return invalidParseOutcome(allocator, "vmess payload has invalid port", .{});
 
-    // 注意：vmessOpts 在失败时返回带消息的 ParseError；成功则移交 NodeOpts 所有权。
+    // 注意：vmessOpts 在失败时返回带消息的 ParseError；成功则把 NodeOpts 交给调用方释放。
     var opts = switch (try vmessOpts(allocator, &owned)) {
         .value => |value| value,
         .failure => |failure| return .{ .invalid = failure },

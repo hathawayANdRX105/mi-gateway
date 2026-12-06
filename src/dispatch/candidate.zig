@@ -40,7 +40,7 @@ pub fn resolveCandidate(
 const __colocated_test_namespace = @This();
 
 // ---- 就近放置的测试，来源 dispatch/tests/dispatch.zig ----
-const test_dispatch_tests_dispatch = struct {
+pub const test_dispatch_tests_dispatch = struct {
     // 针对调度健康表、全局 P2C 选择、故障转移预算、候选解析、调度器与
     // 调度阶段的行为测试。
 
@@ -227,6 +227,3 @@ const test_dispatch_tests_dispatch = struct {
         try std_ct.testing.expect((try dispatch.resolveCandidate(a, &out_of_range, &ch)) == null);
     }
 };
-test {
-    std.testing.refAllDecls(test_dispatch_tests_dispatch);
-}

@@ -39,4 +39,9 @@ pub const responseKeyVersioned = response.responseKeyVersioned;
 
 test {
     std.testing.refAllDecls(@This());
+
+    // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：
+    std.testing.refAllDecls(ttl.test_cache_tests_cache);
+    std.testing.refAllDecls(response.test_cache_tests_cache);
+    std.testing.refAllDecls(response.test_cache_tests_hash_consistency);
 }

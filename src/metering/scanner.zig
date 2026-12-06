@@ -215,8 +215,8 @@ fn stripSuffix(text: []const u8, suffix: []const u8) ?[]const u8 {
 const __colocated_test_namespace = @This();
 
 // ---- 来自 metering/tests/stream_scanner.zig 的就地测试 ----
-const test_metering_tests_stream_scanner = struct {
-    // 流式扫描器测试（`tests/stream_scanner.rs` 的逐项平移）。
+pub const test_metering_tests_stream_scanner = struct {
+    // 流式扫描器测试。
 
     const std_ct = @import("std");
 
@@ -565,6 +565,3 @@ const test_metering_tests_stream_scanner = struct {
         try std_ct.testing.expectEqualStrings("stop", got.finish_reason.?);
     }
 };
-test {
-    std.testing.refAllDecls(test_metering_tests_stream_scanner);
-}

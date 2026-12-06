@@ -339,7 +339,7 @@ fn cooldownSecs(retry_after_ms: u64) ?u64 {
 const __colocated_test_namespace = @This();
 
 // ---- 合并自 protocol-bridge/tests/error_mapping.zig ----
-const test_protocol_bridge_tests_error_mapping = struct {
+pub const test_protocol_bridge_tests_error_mapping = struct {
     // 各协议错误形状的行为测试。
     //
     // 核心断言：**四种入站协议必须产生四种不同的错误体**。旧实现把
@@ -584,6 +584,3 @@ const test_protocol_bridge_tests_error_mapping = struct {
         try testing.expectEqualStrings("internal error: boom", codec_kit.textField(codec_kit.field(internal_body, "error").?, "message").?);
     }
 };
-test {
-    std.testing.refAllDecls(test_protocol_bridge_tests_error_mapping);
-}

@@ -19,7 +19,7 @@ pub const ProxySnapshot = struct {
         self.nodes.deinit(allocator);
     }
 
-    /// 追加一个节点（接管所有权）。
+    /// 追加一个节点（记录由池负责释放）。
     pub fn append(self: *ProxySnapshot, allocator: Allocator, node: node_mod.ProxyNode) Allocator.Error!void {
         try self.nodes.append(allocator, node);
     }
@@ -72,7 +72,7 @@ pub const ProxyPoolHandle = struct {
     vtable: *const Vtable,
 
     pub const Vtable = struct {
-        /// 整体替换节点快照（接管所有权）。运行时健康 / inflight 状态不随之重置：
+        /// 整体替换节点快照（旧快照由池负责释放）。运行时健康 / inflight 状态不随之重置：
         /// 节点 id 跨 reload 保留它的冷却历史。
         install: *const fn (context: *anyopaque, snapshot: ProxySnapshot) void,
         /// 运行时报告行，已安装快照中每个节点一行（按 id 去重）。返回切片归调用方
