@@ -39,6 +39,12 @@ const WindowKeyContext = struct {
     }
 };
 
+/// 请求数上限与窗口长度作为同一快照读取。
+pub const RequestRateLimits = struct {
+    max_requests: u32,
+    window_secs: u32,
+};
+
 /// 限流器（按秒分桶的滑动窗口）。
 ///
 /// 内部为每个 `(scope, key)` 维护一个 [`SecondWindow`]。限额对被原子地作为**一个**
@@ -68,7 +74,7 @@ pub const RateLimiter = struct {
     }
 
     /// 当前生效的限额对。
-    pub fn limits(self: *const RateLimiter) struct { max_requests: u32, window_secs: u32 } {
+    pub fn limits(self: *const RateLimiter) RequestRateLimits {
         const bits = self.limit_state.load(.monotonic);
         return .{
             .max_requests = @truncate(bits >> 32),

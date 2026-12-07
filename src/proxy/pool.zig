@@ -200,15 +200,15 @@ pub const ProxyPool = struct {
             }
         }
 
-        std.mem.sort(*NodeRef, out.items, {}, struct {
-            fn lessThan(_: void, a: *NodeRef, b: *NodeRef) bool {
-                return a.node.id < b.node.id;
-            }
-        }.lessThan);
+        std.mem.sort(*NodeRef, out.items, {}, nodeIdLessThan);
 
         return out.toOwnedSlice(allocator);
     }
 };
+
+fn nodeIdLessThan(_: void, a: *NodeRef, b: *NodeRef) bool {
+    return a.node.id < b.node.id;
+}
 
 fn nodeLessThan(_: void, a: *NodeRef, b: *NodeRef) bool {
     if (a.node.priority != b.node.priority) return a.node.priority > b.node.priority;

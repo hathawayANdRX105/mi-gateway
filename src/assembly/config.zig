@@ -151,7 +151,7 @@ pub const RuntimeKnobs = struct {
         self.health.setConfig(setting);
     }
 
-    pub fn rateLimits(self: *const RuntimeKnobs) struct { max_requests: u32, window_secs: u32 } {
+    pub fn rateLimits(self: *const RuntimeKnobs) gateway_gate.RequestRateLimits {
         return self.rate_limiter.limits();
     }
 

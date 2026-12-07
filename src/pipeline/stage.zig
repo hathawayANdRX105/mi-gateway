@@ -3,20 +3,26 @@
 const gateway_core = @import("gateway_core");
 const ctx = @import("ctx.zig");
 
+const UpstreamStatus = struct { code: u16, body_preview: []const u8 };
+
 pub const UpstreamError = union(enum) {
     timeout,
     connect: []const u8,
-    status: struct { code: u16, body_preview: []const u8 },
+    status: UpstreamStatus,
     ssrf,
     body: []const u8,
 };
 
+const QuotaShortfall = struct { remaining: i64, required: i64 };
+const MissingRoute = struct { group: []const u8, model: []const u8 };
+const UnavailableRoute = struct { group: []const u8, model: []const u8, retry_after_ms: u64 };
+
 pub const StageError = union(enum) {
     unauthenticated: []const u8,
-    quota_exhausted: struct { remaining: i64, required: i64 },
+    quota_exhausted: QuotaShortfall,
     forbidden: []const u8,
-    no_route: struct { group: []const u8, model: []const u8 },
-    unavailable: struct { group: []const u8, model: []const u8, retry_after_ms: u64 },
+    no_route: MissingRoute,
+    unavailable: UnavailableRoute,
     rate_limited,
     not_ready,
     payload_too_large,

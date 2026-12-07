@@ -315,15 +315,17 @@ pub const test_cache_tests_cache = struct {
         try std_ct.testing.expect(std_ct.meta.eql(expected, actual));
     }
 
+    const CacheKeyVersionCase = struct {
+        scope: cache.CacheScope,
+        model: []const u8,
+        protocol: []const u8,
+        body: []const u8,
+    };
+
     // 提升版本必须使所有键失效，因此迁移是干净切换，
     // 而不是新旧布局之间静默共用别名。
     test "提升版本号使所有缓存键失效" {
-        const samples = [_]struct {
-            scope: cache.CacheScope,
-            model: []const u8,
-            protocol: []const u8,
-            body: []const u8,
-        }{
+        const samples = [_]CacheKeyVersionCase{
             .{ .scope = scope("u-1", "default"), .model = "gpt-4o", .protocol = "openai", .body = "body" },
             .{ .scope = scope("u-123", "premium"), .model = "23gpt-4o", .protocol = "anthropic", .body = "other" },
         };

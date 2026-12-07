@@ -80,6 +80,7 @@ pub const QuotaGate = quota.QuotaGate;
 pub const LimitScope = ratelimit.LimitScope;
 pub const RateLimitGate = ratelimit.RateLimitGate;
 pub const RateLimiter = ratelimit.RateLimiter;
+pub const RequestRateLimits = ratelimit.RequestRateLimits;
 
 pub const InjectSpec = rewrite.InjectSpec;
 pub const rewriteBody = rewrite.rewriteBody;

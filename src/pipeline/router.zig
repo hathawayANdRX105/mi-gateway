@@ -178,11 +178,13 @@ fn errorParts(allocator: Allocator, stage_error: stage.StageError) Allocator.Err
     };
 }
 
+const StageErrorDetail = struct {
+    code: []const u8,
+    message: []const u8,
+};
+
 const StageErrorEnvelope = struct {
-    @"error": struct {
-        code: []const u8,
-        message: []const u8,
-    },
+    @"error": StageErrorDetail,
 };
 
 pub fn errorToResponse(allocator: Allocator, stage_error: stage.StageError) Allocator.Error!ctx.Response {

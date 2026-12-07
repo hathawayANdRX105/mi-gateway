@@ -313,7 +313,7 @@ pub const test_dispatch_tests_assemble = struct {
         try std_ct.testing.expectEqualStrings("{\"choices\":[]}", response.body.bytes);
         try std_ct.testing.expectEqualStrings("application/json", response.header("content-type").?);
 
-        // 运行返回前必须把 Dispatch 选中的渠道打包进响应（覆盖流式与非流式
+        // 运行返回前必须把分派器选中的渠道打包进响应（覆盖流式与非流式
         // 出口）—— 链路外的用量中间件从这里读取渠道归因信息。
         const attribution = response.attribution orelse return error.MissingAttribution;
         try std_ct.testing.expectEqualStrings("ch1", attribution.channel_key);

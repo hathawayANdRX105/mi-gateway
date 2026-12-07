@@ -9,7 +9,7 @@
 //! [`gateway_core.metering.Ledger`] 端口的 vtable 不带 `Io`，而 Zig 0.17 的阻塞锁
 //! 移进了 `std.Io`（需要 `Io` 参数），因此与 `gateway_core.gate` 一致，用
 //! [`gateway_core.gate.SpinLock`]（一把真原子互斥）保护余额表与预扣表。锁序：
-//! `balances` → `holds`；`release` 先释放 `holds` 再取 `balances`，绝不嵌套反向。
+//! `balances` → `holds`，`release` 与 `settle` 共用同一个临界区移除在途记录并退款。
 //!
 //! 所有内部分配失败都终止进程：端口签名不携带 error union
 //! （[`gateway_core.metering.PreholdOutcome`] 只有 hold/insufficient）。
@@ -180,19 +180,11 @@ pub const MemoryLedger = struct {
     /// 一个 hold 恰好结算或释放一次：只有在预扣记录仍在途时才退款，因此重复 release
     /// 不会重复退款。
     ///
-    /// `holds` 锁在块内获取并在取 `balances` 锁**之前**释放：`release` 从不把 `holds`
-    /// 嵌套进 `balances`，锁序保持 balances → holds（与 `prehold` / `applyHold` 相同）。
-    /// 若改写成“在 then 块内仍持锁”的形状就会死锁 —— 显式作用域是刻意的。
+    /// 退款与移除在途记录必须在同一临界区内完成：`reseed` 会按当前在途 hold 折扣
+    /// 新余额，若移除先于退款发生，重叠的 `reseed` 会装上未折扣的新余额，随后退款
+    /// 再把同一笔钱加回去。锁序与 `prehold` / `applyHold` 一致（balances → holds）。
     pub fn release(self: *MemoryLedger, hold: *const Hold) void {
-        self.holds_lock.lock();
-        const still_in_flight = self.removeHoldLocked(hold.id);
-        self.holds_lock.unlock();
-        if (!still_in_flight) return;
-
-        self.balances_lock.lock();
-        defer self.balances_lock.unlock();
-        const balance = self.balanceEntryLocked(hold.token_key);
-        balance.* += hold.amount;
+        _ = self.applyHold(hold, hold.amount);
     }
 
     /// 用新额度快照覆盖余额，保留在途 hold。
@@ -240,7 +232,7 @@ pub const MemoryLedger = struct {
 
     // ---------- 内部：调用方持锁 ----------
 
-    /// 调整余额并移除预扣记录（settle 用）。
+    /// 调整余额并移除预扣记录（settle / release 共用）。
     ///
     /// 先取余额锁、再取预扣记录锁，与 `prehold` 的锁序一致（balances → holds）；
     /// 正的 `delta` 退差额，负的补扣。
@@ -312,7 +304,7 @@ pub const test_metering_tests_ledger = struct {
     const metering_ct = @import("root.zig");
 
     /// 成功取凭据，余额不足则让测试失败。
-    fn expectHold(outcome: anytype) !metering_ct.Hold {
+    fn expectHold(outcome: metering.PreholdOutcome) !Hold {
         return switch (outcome) {
             .hold => |hold| hold,
             .insufficient => error.UnexpectedInsufficient,
@@ -541,9 +533,54 @@ pub const test_metering_tests_ledger = struct {
         );
     }
 
-    // 端口层：这里经 `BalanceLedger`（`Ledger` + `available` 的组合端口）走一遍
-    // 完整生命周期，证明 vtable 适配器真的把四个操作与只读查询接到 `MemoryLedger` 上。
+    // 经生产使用的 Ledger 接口执行四个操作，再直接核对内存账本余额。
     test "账本端口覆盖完整生命周期" {
+        const gpa = std_ct.testing.allocator;
+        var ledger = MemoryLedger.init(gpa);
+        defer ledger.deinit();
+        ledger.setBalance("user1", "tok1", 1000);
+
+        const port = Ledger.from(MemoryLedger, &ledger);
+        try std_ct.testing.expectEqual(@as(i64, 1000), ledger.available("user1", "tok1"));
+
+        const outcome = port.prehold("user1", "tok1", 400);
+        const hold = try expectHold(outcome);
+        defer hold.deinit(gpa);
+        try std_ct.testing.expectEqual(@as(i64, 400), hold.amount);
+        try std_ct.testing.expectEqualStrings("user1", hold.user_key);
+        try std_ct.testing.expectEqualStrings("tok1", hold.token_key);
+        try std_ct.testing.expectEqual(@as(i64, 600), ledger.available("user1", "tok1"));
+
+        try std_ct.testing.expectEqual(@as(i64, 100), port.settle(&hold, 300));
+        try std_ct.testing.expectEqual(@as(i64, 700), ledger.available("user1", "tok1"));
+
+        const second = try expectHold(port.prehold("user1", "tok1", 200));
+        defer second.deinit(gpa);
+        port.release(&second);
+        try std_ct.testing.expectEqual(@as(i64, 700), ledger.available("user1", "tok1"));
+
+        var quotas = gateway_core_ct.gate.QuotaSnapshot.init(gpa);
+        defer quotas.deinit();
+        try quotas.upsert(try gpa.dupe(u8, "tok1"), 5000);
+        port.reseed(&quotas);
+        try std_ct.testing.expectEqual(@as(i64, 5000), ledger.available("user1", "tok1"));
+
+        // 余额不足经端口原样返回。
+        switch (port.prehold("user1", "tok1", 6000)) {
+            .hold => |overdraft| {
+                overdraft.deinit(gpa);
+                return error.ExpectedInsufficient;
+            },
+            .insufficient => |insufficient| {
+                try std_ct.testing.expectEqual(@as(i64, 6000), insufficient.need);
+                try std_ct.testing.expectEqual(@as(i64, 5000), insufficient.have);
+            },
+        }
+    }
+
+    // 组合端口层：这里经 `BalanceLedger`（`Ledger` + `available`）走一遍完整生命周期，
+    // 证明 vtable 适配器真的把四个操作与只读查询接到 `MemoryLedger` 上。
+    test "账本组合端口覆盖完整生命周期" {
         const gpa = std_ct.testing.allocator;
         var ledger = MemoryLedger.init(gpa);
         defer ledger.deinit();
@@ -585,6 +622,59 @@ pub const test_metering_tests_ledger = struct {
                 try std_ct.testing.expectEqual(@as(i64, 5000), insufficient.have);
             },
         }
+    }
+
+    /// 释放退款与目录重载交错：一个线程反复「预扣 → 释放」，另一个线程反复重载。
+    /// 两者共享同一把账本，用来验证退款不会在重载之后把钱加回来两次。
+    const ReleaseReseedContext = struct {
+        ledger: *MemoryLedger,
+        gpa: std_ct.mem.Allocator,
+        quotas: *const gateway_core_ct.gate.QuotaSnapshot,
+        rounds: usize,
+
+        fn preholdRelease(self: *ReleaseReseedContext) void {
+            for (0..self.rounds) |_| {
+                switch (self.ledger.prehold("user1", "tok1", 400)) {
+                    .hold => |hold| {
+                        defer hold.deinit(self.gpa);
+                        self.ledger.release(&hold);
+                    },
+                    .insufficient => {},
+                }
+            }
+        }
+
+        fn reseedLoop(self: *ReleaseReseedContext) void {
+            for (0..self.rounds) |_| self.ledger.reseed(self.quotas);
+        }
+    };
+
+    // 退款与重载交错：release 必须与移除在途记录处于同一临界区。若重载先装上未折扣的
+    // 新余额、退款随后再把钱加回去，最终余额会大于重载后的额度。
+    test "账本释放与重载交错后余额等于重载额度" {
+        const gpa = std_ct.testing.allocator;
+        var ledger = MemoryLedger.init(gpa);
+        defer ledger.deinit();
+
+        var quotas = gateway_core_ct.gate.QuotaSnapshot.init(gpa);
+        defer quotas.deinit();
+        try quotas.upsert(try gpa.dupe(u8, "tok1"), 5_000);
+
+        ledger.setBalance("user1", "tok1", 5_000);
+
+        var context = ReleaseReseedContext{
+            .ledger = &ledger,
+            .gpa = gpa,
+            .quotas = &quotas,
+            .rounds = 200,
+        };
+        const releaser = try std_ct.Thread.spawn(.{}, ReleaseReseedContext.preholdRelease, .{&context});
+        defer releaser.join();
+        const reseeder = try std_ct.Thread.spawn(.{}, ReleaseReseedContext.reseedLoop, .{&context});
+        defer reseeder.join();
+
+        // 全部预扣都已释放：余额正好是重载额度，而不是额度加任何一笔退款。
+        try std_ct.testing.expectEqual(@as(i64, 5_000), ledger.available("user1", "tok1"));
     }
 
     test "账本操作跨线程保持原子性" {

@@ -985,6 +985,11 @@ pub const test_protocol_bridge_tests_gemini = struct {
 
     // ---------- 缺陷 1：finish_reason 映射 ----------
 
+    const FinishReasonCase = struct {
+        raw: []const u8,
+        expected: ir_ct.StopReason,
+    };
+
     // **硬反例**：Gemini 的 finishReason 是大写枚举，必须映射为 IR 的
     // 语义值，不能原样透传（旧实现直接赋值，所以客户端收到 "STOP"）。
     test "gemini 映射 finishReason 而非原样透传" {
@@ -993,7 +998,7 @@ pub const test_protocol_bridge_tests_gemini = struct {
         const allocator = arena.allocator();
         const codec_ct = gemini.codec();
 
-        const cases = [_]struct { raw: []const u8, expected: ir_ct.StopReason }{
+        const cases = [_]FinishReasonCase{
             .{ .raw = "STOP", .expected = .stop },
             .{ .raw = "MAX_TOKENS", .expected = .length },
             .{ .raw = "SAFETY", .expected = .content_filter },

@@ -365,6 +365,11 @@ pub const test_protocol_bridge_tests_error_mapping = struct {
 
     const StageError = gateway_pipeline_ct.StageError;
 
+    const StatusMappingCase = struct {
+        failure: StageError,
+        status: u16,
+    };
+
     fn sample() NormalizedError {
         return .{
             .code = "unauthenticated",
@@ -510,7 +515,7 @@ pub const test_protocol_bridge_tests_error_mapping = struct {
         defer arena.deinit();
         const allocator = arena.allocator();
 
-        const cases = [_]struct { failure: StageError, status: u16 }{
+        const cases = [_]StatusMappingCase{
             .{ .failure = .{ .unauthenticated = "x" }, .status = 401 },
             .{ .failure = .{ .forbidden = "x" }, .status = 403 },
             .{ .failure = .{ .no_route = .{ .group = "g", .model = "m" } }, .status = 404 },

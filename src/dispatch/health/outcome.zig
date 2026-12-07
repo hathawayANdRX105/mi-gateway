@@ -44,8 +44,8 @@ pub const HealthOutcome = union(enum) {
     failure: FailureClass,
 };
 
-/// 一次尝试的健康上报负载 —— `HealthTable.record` / `Dispatch.report` 的统一结构。
-/// 构造函数不钳值：非物理负载（如 NaN/Inf/≤0 的吞吐样本）在 `HealthTable` 摄入边界
+/// 一次尝试的健康上报负载 —— `MemoryHealthTable.record` / `Dispatcher.report` 的统一结构。
+/// 构造函数不钳值：非物理负载（如 NaN/Inf/≤0 的吞吐样本）在 `MemoryHealthTable` 摄入边界
 ///（`record` / `recordTps` 的守卫）丢弃；负载只负责携带。
 pub const AttemptReport = struct {
     /// `ok(status)` 按状态码分类；`err(class)` 传输/客户端失败。

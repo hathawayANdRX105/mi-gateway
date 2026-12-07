@@ -68,7 +68,7 @@ pub const unauthorized_escalation_threshold = outcome.unauthorized_escalation_th
 pub const throttleCooldownDurationMs = cooldown.throttleCooldownDurationMs;
 pub const cooldownDurationMs = cooldown.cooldownDurationMs;
 
-fn HealthTableImpl(comptime T: type) type {
+fn HealthTableAdapter(comptime T: type) type {
     return struct {
         fn get(context: *anyopaque, unit_key: []const u8) HealthState {
             const self: *T = @ptrCast(@alignCast(context));
@@ -156,19 +156,18 @@ pub const HealthTable = struct {
         return self.vtable.setting(self.context);
     }
 
-    /// 由具体实现类型构造端口（`T` 的方法签名须与 [`VTable`] 一致）。
     pub fn from(comptime T: type, instance: *T) HealthTable {
-        const Impl = HealthTableImpl(T);
+        const Adapter = HealthTableAdapter(T);
         return .{
             .context = instance,
             .vtable = &.{
-                .get = Impl.get,
-                .record = Impl.record,
-                .record_tps = Impl.recordTps,
-                .is_selectable = Impl.isSelectable,
-                .cooling_remaining_ms = Impl.coolingRemainingMs,
-                .force_recall = Impl.forceRecall,
-                .setting = Impl.setting,
+                .get = Adapter.get,
+                .record = Adapter.record,
+                .record_tps = Adapter.recordTps,
+                .is_selectable = Adapter.isSelectable,
+                .cooling_remaining_ms = Adapter.coolingRemainingMs,
+                .force_recall = Adapter.forceRecall,
+                .setting = Adapter.setting,
             },
         };
     }
@@ -281,7 +280,7 @@ pub const MemoryHealthTable = struct {
         allocator.free(entries_slice);
     }
 
-    // ---------- HealthTable 端口实现 ----------
+    // ---------- 健康状态读写 ----------
 
     pub fn get(self: *MemoryHealthTable, unit_key: []const u8) HealthState {
         self.states_lock.lock();

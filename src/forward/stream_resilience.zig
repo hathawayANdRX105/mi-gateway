@@ -13,6 +13,11 @@ pub const StreamResilience = struct {
 
 pub const StreamPhase = enum { window, live };
 
+const LiveStreamTruncation = struct {
+    bytes: []const u8,
+    budget_exhausted: bool,
+};
+
 /// 流韧性状态机的一步结果。
 pub const ResilientChunk = union(enum) {
     /// 向下游输出这些字节。来源有两种：内部缓冲区 flush（切片归调用方，用传入的
@@ -25,7 +30,7 @@ pub const ResilientChunk = union(enum) {
     window_eof_retryable,
     /// 实时阶段 EOF 且没有完成证据：流被截断。`bytes` 是尚未下发的尾部字节，
     /// 调用方必须写出/结算（不得静默丢弃）；`budget_exhausted` 表示已无切换预算。
-    broken: struct { bytes: []const u8, budget_exhausted: bool },
+    broken: LiveStreamTruncation,
 };
 
 const done_mark = "[DONE]";
@@ -89,10 +94,20 @@ pub fn pipeResilient(
     }
 }
 
+const WindowDrainEof = struct {
+    complete: bool,
+    bytes: []u8,
+};
+
+const WindowDrainFailure = struct {
+    message: []const u8,
+    bytes: []u8,
+};
+
 pub const WindowDrain = union(enum) {
-    eof: struct { complete: bool, bytes: []u8 },
+    eof: WindowDrainEof,
     live: []u8,
-    broken: struct { message: []const u8, bytes: []u8 },
+    broken: WindowDrainFailure,
 };
 
 /// 持续累积 egress 读取器提供的数据块，直到其单调时钟截止时间。

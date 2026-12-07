@@ -19,6 +19,13 @@ pub const ProtocolKind = enum {
     openai_responses,
 };
 
+const GeminiGeneratePath = struct {
+    /// `models/{model}` 段里的真实模型名；URL 不指向单个模型时为 null。
+    model: ?[]const u8,
+    /// 动词是 `:streamGenerateContent` 时为真。
+    stream: bool,
+};
+
 /// 一个被识别的入站数据面 URL 形状。
 ///
 /// 每个请求由 `RequestCtx.fromParts` 构建一次（经 [`RequestPath.parse`]）。
@@ -42,12 +49,7 @@ pub const RequestPath = union(enum) {
     /// （`:streamGenerateContent`）—— 唯一由路径单独决定流式的入站形状。任何
     /// 冒号动词仍会抽取模型（countTokens 之类都指向同一模型资源）；只有流式
     /// 动词把 `stream` 置真。
-    gemini_generate: struct {
-        /// `models/{model}` 段里的真实模型名；URL 不指向单个模型时为 null。
-        model: ?[]const u8,
-        /// 动词是 `:streamGenerateContent` 时为真。
-        stream: bool,
-    },
+    gemini_generate: GeminiGeneratePath,
     /// 其他 Gemini 方言路径（模型列表、embeddings、更深或更杂的形状如
     /// `/v1beta/models/a/b:generateContent`）：方言已知，但不指向单个模型资源，
     /// 因此不抽取模型。
@@ -160,9 +162,11 @@ fn isGeminiVerb(marker: []const u8) bool {
         std.mem.endsWith(u8, marker, ":streamGenerateContent");
 }
 
+const ProtocolPathCase = struct { path: []const u8, shape: RequestPath, protocol: ProtocolKind };
+
 test "解析各类协议族" {
     const allocator = std.testing.allocator;
-    const cases = [_]struct { path: []const u8, shape: RequestPath, protocol: ProtocolKind }{
+    const cases = [_]ProtocolPathCase{
         .{ .path = "/v1/chat/completions", .shape = .chat_completions, .protocol = .openai },
         .{ .path = "/v1/messages", .shape = .messages, .protocol = .anthropic },
         .{ .path = "/v1/messages/count_tokens", .shape = .messages, .protocol = .anthropic },
@@ -204,7 +208,7 @@ pub const test_core_tests_protocol_path = struct {
     // 验收：每个路径解析为期望变体，且 `protocol()` 映射到期望 `ProtocolKind`。
     test "解析各类协议族" {
         const allocator = std_ct.testing.allocator;
-        const cases = [_]struct { path: []const u8, shape: RequestPath, protocol: ProtocolKind }{
+        const cases = [_]ProtocolPathCase{
             .{ .path = "/v1/chat/completions", .shape = .chat_completions, .protocol = .openai },
             .{ .path = "/v1/messages", .shape = .messages, .protocol = .anthropic },
             .{ .path = "/v1/messages/count_tokens", .shape = .messages, .protocol = .anthropic },
