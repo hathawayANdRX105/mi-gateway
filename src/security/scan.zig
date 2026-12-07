@@ -35,6 +35,11 @@ const Match = struct {
     pattern: u32,
 };
 
+fn matchLessThan(_: void, a: Match, b: Match) bool {
+    if (a.start != b.start) return a.start < b.start;
+    return a.pattern < b.pattern;
+}
+
 /// 一次性文本过滤器：ASCII 大小写不敏感的词表扫描与替换。
 ///
 /// 空词表可以成功构建，但永远不会匹配；没有匹配时，[`filter`] 返回
@@ -300,12 +305,7 @@ pub const WordFilter = struct {
             }
         }
 
-        std.mem.sort(Match, found.items, {}, struct {
-            fn lessThan(_: void, a: Match, b: Match) bool {
-                if (a.start != b.start) return a.start < b.start;
-                return a.pattern < b.pattern;
-            }
-        }.lessThan);
+        std.mem.sort(Match, found.items, {}, matchLessThan);
 
         // 排序后按源坐标跳过重叠项，保证最左优先且非重叠。
         var resolved: std.ArrayList(Match) = .empty;

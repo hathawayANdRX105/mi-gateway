@@ -413,8 +413,14 @@ pub const test_dispatch_tests_ratelimit = struct {
 
     const gate = @import("gateway_gate");
 
+    const RateLimitParseCase = struct {
+        text: []const u8,
+        requests: u64,
+        window_ms: u64,
+    };
+
     test "解析基本限流单位及 k、M 后缀" {
-        const cases = [_]struct { text: []const u8, requests: u64, window_ms: u64 }{
+        const cases = [_]RateLimitParseCase{
             .{ .text = "100/s", .requests = 100, .window_ms = 1_000 },
             .{ .text = "200/5m", .requests = 200, .window_ms = 300_000 },
             .{ .text = "10000/d", .requests = 10_000, .window_ms = 86_400_000 },

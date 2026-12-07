@@ -171,8 +171,10 @@ pub const GateCtx = struct {
     }
 };
 
+const ModelAndToken = struct { model: []const u8, token: *const TokenInfo };
+
 pub const ModelLookup = union(enum) {
-    value: struct { model: []const u8, token: *const TokenInfo },
+    value: ModelAndToken,
     failure: Rejection,
 };
 

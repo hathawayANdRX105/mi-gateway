@@ -6,7 +6,14 @@
 - 修改后运行 `zig fmt --check src tests build.zig` 与 `zig build test`。
 - AOCI 条目随源码变更更新；不得手编索引。
 
+## Zig 类型与回调
+
+- 结构体声明放在文件或所属容器的声明区。字段类型、联合载荷、返回类型和测试样例使用具名类型；普通函数和 `test` 块内不声明类型。
+- 回调使用具名函数，不用匿名结构体包一层。只有一个实现时直接传具体类型。
+- 只有确实要按类型参数生成不同类型时，才能在文件作用域的类型工厂中返回 `struct` 或 `union`。这条规则不限制用 `.{ ... }` 初始化已知类型。
+
 <!-- aoci:begin -->
+
 ## AOCI Repository Cognition
 
 AOCI maintains a stable, versioned, incrementally updatable repository-level cognition layer so models can reuse their understanding of this system across tasks.

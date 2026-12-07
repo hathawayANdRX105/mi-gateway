@@ -2,7 +2,7 @@
 //!
 //! 职责划分：
 //!
-//! - [`dispatcher`]：从目录快照选出可转发的候选（`Dispatch` 端口），并维护
+//! - [`dispatcher`]：从目录快照选出可转发的候选，并维护
 //!   健康表 / 限流 / token 预算的注册；
 //! - [`selector`]：P2C（先验采样 + 后验比较）与加权随机两种策略；
 //! - [`health`]：结果分类、EWMA 分数、冷却阶梯、慢启动斜坡、tps EMA；
@@ -16,8 +16,8 @@
 //!
 //! - 时钟是 [`Clock`]（真实 `std.Io` 时钟或 `(context, fn)` 注入时钟），
 //!   因为 Zig 0.17 的墙钟需要 `Io` 句柄；
-//! - [`Dispatch`] / [`Selector`] / [`HealthTable`] / `retry.TimeControl` 都是
-//!   vtable 结构（`context` + `vtable`），与仓库其它模块一致；
+//! - 分派和健康记账直接使用 [`Dispatcher`] 与 [`MemoryHealthTable`]；
+//! - [`Selector`] 通过函数表调用不同的选路策略，`retry.TimeControl` 支持真实与测试时钟；
 //! - 领域拒绝（`DispatchError`）是值联合而非 error set（Zig 的 error 不携带
 //!   负载），分配/IO 失败仍在 error union 里；
 //! - 资源释放用显式 `deinit`（token 句柄、候选、表）。

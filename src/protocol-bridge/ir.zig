@@ -47,30 +47,36 @@ pub const TextBlock = struct {
     text: []const u8,
 };
 
+const ToolUseBlock = struct {
+    id: []const u8,
+    name: []const u8,
+    input: Value,
+};
+
+const ToolResultBlock = struct {
+    tool_use_id: []const u8,
+    content: []const u8,
+};
+
+const ImageBlock = struct {
+    media_type: []const u8,
+    data: []const u8,
+};
+
 /// 内容块：由 `type` 标签区分的多态枚举。
 ///
 /// 已知变体序列化为 `{"type":"text","text":"..."}` 形状；未知类型经
 /// [`ContentBlock.unknown`] 原样保留（见模块文档）。
 pub const ContentBlock = union(enum) {
     text: []const u8,
-    tool_use: struct {
-        id: []const u8,
-        name: []const u8,
-        input: Value,
-    },
-    tool_result: struct {
-        tool_use_id: []const u8,
-        content: []const u8,
-    },
+    tool_use: ToolUseBlock,
+    tool_result: ToolResultBlock,
     thinking: []const u8,
     refusal: []const u8,
     /// 图像块。`data` 是 **base64 载荷**（不含 `data:<mime>;base64,` 前缀）；
     /// `media_type` 形如 `image/png`。远程 http(s) URL 无法用此形状表达 —— 这类输入
     /// 仍走 [`ContentBlock.unknown`]，由各编解码器自行决定是否降级。
-    image: struct {
-        media_type: []const u8,
-        data: []const u8,
-    },
+    image: ImageBlock,
     /// 未知块类型的逃生舱：`raw` 保留整份原始 JSON，往返无损。
     unknown: Value,
 };
@@ -190,47 +196,65 @@ pub const Usage = struct {
     reasoning_tokens: ?u64 = null,
 };
 
+const MessageStart = struct {
+    id: []const u8,
+    model: []const u8,
+};
+
+const TextDelta = struct {
+    index: u32,
+    text: []const u8,
+};
+
+const ToolCallStart = struct {
+    index: u32,
+    id: []const u8,
+    name: []const u8,
+};
+
+const ToolCallDelta = struct {
+    index: u32,
+    arguments_delta: []const u8,
+};
+
+const ThinkingDelta = struct {
+    index: u32,
+    text: []const u8,
+};
+
+const MessageDelta = struct {
+    usage: ?Usage = null,
+};
+
+const MessageStop = struct {
+    reason: StopReason,
+};
+
+const RawStreamEvent = struct {
+    data: Value,
+};
+
+const StreamErrorEvent = struct {
+    message: []const u8,
+};
+
 /// 流式事件（带标签：`{"type":"text_delta", ...}`）。
 ///
 /// 每个内容增量都带 `index` —— 这是工具片段拼装修复的关键：编解码器按 index 归属
 /// 同一块的片段，而不是猜测。
 pub const StreamEvent = union(enum) {
-    message_start: struct {
-        id: []const u8,
-        model: []const u8,
-    },
-    text_delta: struct {
-        index: u32,
-        text: []const u8,
-    },
-    tool_call_start: struct {
-        index: u32,
-        id: []const u8,
-        name: []const u8,
-    },
-    tool_call_delta: struct {
-        index: u32,
-        arguments_delta: []const u8,
-    },
-    thinking_delta: struct {
-        index: u32,
-        text: []const u8,
-    },
-    message_delta: struct {
-        usage: ?Usage = null,
-    },
-    message_stop: struct {
-        reason: StopReason,
-    },
+    message_start: MessageStart,
+    text_delta: TextDelta,
+    tool_call_start: ToolCallStart,
+    tool_call_delta: ToolCallDelta,
+    thinking_delta: ThinkingDelta,
+    message_delta: MessageDelta,
+    message_stop: MessageStop,
     /// 原样保留的不透明上游事件：IR 未建模的厂商事件类型（例如 Claude 的
     /// `citations_delta` 或未来的增量种类）。同协议编码器原样重发；其他协议可以忽略，
     /// 而不是静默丢掉整个事件。
-    raw: struct {
-        data: Value,
-    },
-    error_event: struct {
-        message: []const u8,
-    },
+    raw: RawStreamEvent,
+    error_event: StreamErrorEvent,
 };
 
 // ============================================================================
@@ -1126,6 +1150,57 @@ pub const test_protocol_bridge_tests_ir = struct {
 
         const start = try ir.streamEventToValue(allocator, .{ .message_start = .{ .id = "msg_1", .model = "m" } });
         try testing.expect(ir.valueEql(start, try parse(allocator, "{\"type\":\"message_start\",\"id\":\"msg_1\",\"model\":\"m\"}")));
+    }
+
+    // 逐个变体钉住 wire 形状并往返：新增变体只改枚举不改映射会在这里失败，
+    // 也不会在编解码器测试里才暴露。
+    test "ir 流事件逐变体钉住 wire 形状并可往返" {
+        var arena = std_ct.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        const allocator = arena.allocator();
+
+        const cases = [_]struct { expected: []const u8, event: ir.StreamEvent }{
+            .{
+                .expected = "{\"type\":\"tool_call_start\",\"index\":2,\"id\":\"call_1\",\"name\":\"get\"}",
+                .event = .{ .tool_call_start = .{ .index = 2, .id = "call_1", .name = "get" } },
+            },
+            .{
+                .expected = "{\"type\":\"tool_call_delta\",\"index\":2,\"arguments_delta\":\"{}\"}",
+                .event = .{ .tool_call_delta = .{ .index = 2, .arguments_delta = "{}" } },
+            },
+            .{
+                .expected = "{\"type\":\"thinking_delta\",\"index\":0,\"text\":\"hmm\"}",
+                .event = .{ .thinking_delta = .{ .index = 0, .text = "hmm" } },
+            },
+            .{
+                .expected = "{\"type\":\"message_delta\"}",
+                .event = .{ .message_delta = .{} },
+            },
+            .{
+                .expected = "{\"type\":\"message_delta\",\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2}}",
+                .event = .{ .message_delta = .{ .usage = .{ .prompt_tokens = 1, .completion_tokens = 2 } } },
+            },
+            .{
+                .expected = "{\"type\":\"message_stop\",\"reason\":\"length\"}",
+                .event = .{ .message_stop = .{ .reason = .length } },
+            },
+            .{
+                .expected = "{\"type\":\"error\",\"message\":\"boom\"}",
+                .event = .{ .error_event = .{ .message = "boom" } },
+            },
+        };
+        for (cases) |case| {
+            const encoded = try ir.streamEventToValue(allocator, case.event);
+            try testing.expect(ir.valueEql(encoded, try parse(allocator, case.expected)));
+
+            // 往返后再编码必须等于原编码：raw 之外的变体都能完全重建。
+            const round = try ir.streamEventFromValue(allocator, encoded);
+            try testing.expect(ir.valueEql(try ir.streamEventToValue(allocator, round), encoded));
+        }
+
+        // 不透明事件原样保留整份 JSON。解码侧有意把整个对象收进 raw，因此只钉住编码形状。
+        const raw_encoded = try ir.streamEventToValue(allocator, .{ .raw = .{ .data = try parse(allocator, "{\"kind\":\"citations_delta\"}") } });
+        try testing.expect(ir.valueEql(raw_encoded, try parse(allocator, "{\"type\":\"raw\",\"data\":{\"kind\":\"citations_delta\"}}")));
     }
 
     // StopReason 统一序列化为裸字符串，未分类原因原样透传。

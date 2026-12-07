@@ -124,11 +124,13 @@ pub const Rejection = union(enum) {
     }
 };
 
+const RejectionJsonDetail = struct {
+    code: []const u8,
+    message: []const u8,
+};
+
 const RejectionJsonEnvelope = struct {
-    @"error": struct {
-        code: []const u8,
-        message: []const u8,
-    },
+    @"error": RejectionJsonDetail,
 };
 
 /// 拒绝原因 → HTTP 响应。

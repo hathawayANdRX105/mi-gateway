@@ -497,10 +497,12 @@ pub const test_metering_tests_stream_scanner = struct {
         try std_ct.testing.expectEqual(@as(u64, 9), result.counts.completion);
     }
 
+    const PromptIncludesCacheCase = struct { frame: []const u8, expected: bool };
+
     // cache 形状标志驱动计费：OpenAI/Gemini 把缓存 token 含在 prompt 计数器里，Claude
     // 报在它之外。
     test "流扫描器记录 `prompt` 是否包含缓存" {
-        const cases = [_]struct { frame: []const u8, expected: bool }{
+        const cases = [_]PromptIncludesCacheCase{
             .{ .frame = "data: {\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n", .expected = true },
             .{ .frame = "data: {\"usage\":{\"input_tokens\":10,\"output_tokens\":1,\"cache_read_input_tokens\":2}}\n\n", .expected = false },
             .{ .frame = "data: {\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":1}}\n\n", .expected = true },

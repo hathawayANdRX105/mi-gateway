@@ -130,10 +130,12 @@ pub const PipeStream = struct {
     }
 };
 
+const OnDiskBody = struct { path: []const u8, len: u64 };
+
 /// 请求体可在每次上游尝试时从头重新读取。
 pub const BodySource = union(enum) {
     in_memory: []const u8,
-    on_disk: struct { path: []const u8, len: u64 },
+    on_disk: OnDiskBody,
 
     pub fn reader(self: *const BodySource) BodyReader {
         return .{ .source = self.* };

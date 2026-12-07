@@ -16,12 +16,23 @@ const Allocator = std.mem.Allocator;
 const RouteUnit = gateway_core.RouteUnitRecord;
 const Snapshot = gateway_core.Snapshot;
 
+const RouteLookup = struct {
+    group: []const u8,
+    model: []const u8,
+};
+
+const RouteBackoff = struct {
+    group: []const u8,
+    model: []const u8,
+    retry_after_ms: u64,
+};
+
 pub const DispatchError = union(enum) {
-    model_unknown: struct { group: []const u8, model: []const u8 },
-    all_unavailable: struct { group: []const u8, model: []const u8, retry_after_ms: u64 },
-    rate_limited: struct { group: []const u8, model: []const u8 },
+    model_unknown: RouteLookup,
+    all_unavailable: RouteBackoff,
+    rate_limited: RouteLookup,
     snapshot_not_ready,
-    budget_exhausted: struct { group: []const u8, model: []const u8, retry_after_ms: u64 },
+    budget_exhausted: RouteBackoff,
 };
 
 pub const SelectionOutcome = union(enum) {
@@ -29,7 +40,7 @@ pub const SelectionOutcome = union(enum) {
     failure: DispatchError,
 };
 
-fn DispatchImpl(comptime T: type) type {
+fn DispatchAdapter(comptime T: type) type {
     return struct {
         fn select(
             context: *anyopaque,
@@ -102,14 +113,14 @@ pub const Dispatch = struct {
     }
 
     pub fn from(comptime T: type, instance: *T) Dispatch {
-        const Impl = DispatchImpl(T);
+        const Adapter = DispatchAdapter(T);
         return .{
             .context = instance,
             .vtable = &.{
-                .select = Impl.select,
-                .report = Impl.report,
-                .report_tps = Impl.reportTps,
-                .channel_name = Impl.channelName,
+                .select = Adapter.select,
+                .report = Adapter.report,
+                .report_tps = Adapter.reportTps,
+                .channel_name = Adapter.channelName,
             },
         };
     }
@@ -415,7 +426,7 @@ pub const Dispatcher = struct {
         return .{ .all_unavailable = .{
             .group = group,
             .model = model,
-            .retry_after_ms = minCooldownRemaining(health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), candidates, now),
+            .retry_after_ms = minCooldownRemaining(self.health, candidates, now),
         } };
     }
 
@@ -430,7 +441,7 @@ pub const Dispatcher = struct {
         var ceiling: ?i64 = null;
         var all_same = true;
         for (candidates, priorities) |unit, priority| {
-            if (!eligible(health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), unit, exclude, now)) continue;
+            if (!eligible(self.health, unit, exclude, now)) continue;
             if (ceiling == null) {
                 ceiling = priority;
             } else if (ceiling.? != priority) {
@@ -443,7 +454,7 @@ pub const Dispatcher = struct {
         var out: std.ArrayListUnmanaged(*const RouteUnit) = .empty;
         errdefer out.deinit(allocator);
         for (candidates, priorities) |unit, priority| {
-            if (priority == maximum and eligible(health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), unit, exclude, now)) try out.append(allocator, unit);
+            if (priority == maximum and eligible(self.health, unit, exclude, now)) try out.append(allocator, unit);
         }
         return out.toOwnedSlice(allocator);
     }
@@ -585,13 +596,13 @@ fn freeFallbackUnit(allocator: Allocator, unit: *const RouteUnit) void {
     allocator.destroy(@constCast(unit));
 }
 
-inline fn eligible(health: health_mod.HealthTable, unit: *const RouteUnit, exclude: []const []const u8, now: u64) bool {
+inline fn eligible(health: *health_mod.MemoryHealthTable, unit: *const RouteUnit, exclude: []const []const u8, now: u64) bool {
     if (unit.status != gateway_core.status_enabled) return false;
     for (exclude) |key| if (std.mem.eql(u8, key, unit.meta.key)) return false;
     return health.isSelectable(unit.meta.key, now);
 }
 
-fn minCooldownRemaining(health: health_mod.HealthTable, candidates: []const *const RouteUnit, now: u64) u64 {
+fn minCooldownRemaining(health: *health_mod.MemoryHealthTable, candidates: []const *const RouteUnit, now: u64) u64 {
     var minimum: ?u64 = null;
     for (candidates) |unit| {
         const remaining = health.coolingRemainingMs(unit.meta.key, now) orelse continue;

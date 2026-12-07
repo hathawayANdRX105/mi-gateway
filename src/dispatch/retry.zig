@@ -11,7 +11,7 @@ const DispatchError = dispatcher.DispatchError;
 pub const RetryPolicy = gateway_core.dispatch.RetryPolicy;
 const gateway_core = @import("gateway_core");
 
-fn TimeControlImpl(comptime T: type) type {
+fn TimeControlAdapter(comptime T: type) type {
     return struct {
         fn sleep(context: *anyopaque, io: std.Io, ms: u64) anyerror!void {
             const self: *T = @ptrCast(@alignCast(context));
@@ -29,8 +29,8 @@ pub const TimeControl = struct {
     }
 
     pub fn from(comptime T: type, instance: *T) TimeControl {
-        const Impl = TimeControlImpl(T);
-        return .{ .context = instance, .sleep_fn = Impl.sleep };
+        const Adapter = TimeControlAdapter(T);
+        return .{ .context = instance, .sleep_fn = Adapter.sleep };
     }
 };
 
@@ -41,7 +41,12 @@ pub const RealTimeControl = struct {
     }
 
     pub fn control(self: *RealTimeControl) TimeControl {
-        return TimeControl.from(RealTimeControl, self);
+        return .{ .context = self, .sleep_fn = sleepCallback };
+    }
+
+    fn sleepCallback(context: *anyopaque, io: std.Io, ms: u64) anyerror!void {
+        const clock: *RealTimeControl = @ptrCast(@alignCast(context));
+        return clock.sleepMs(io, ms);
     }
 };
 
@@ -53,16 +58,36 @@ pub const FakeTimeControl = struct {
     }
 
     pub fn control(self: *FakeTimeControl) TimeControl {
-        return TimeControl.from(FakeTimeControl, self);
+        return .{ .context = self, .sleep_fn = sleepCallback };
+    }
+
+    fn sleepCallback(context: *anyopaque, io: std.Io, ms: u64) anyerror!void {
+        const clock: *FakeTimeControl = @ptrCast(@alignCast(context));
+        return clock.sleepMs(io, ms);
     }
 };
 
+const CompletedAttempt = struct {
+    status: u16,
+    latency_ms: u32,
+};
+
+const FailedAttempt = struct {
+    class: health.FailureClass,
+    latency_ms: ?u32,
+};
+
+const ThrottledAttempt = struct {
+    latency_ms: u32,
+    retry_after_ms: ?u64,
+};
+
 pub const AttemptOutcome = union(enum) {
-    done: struct { status: u16, latency_ms: u32 },
-    retryable: struct { class: health.FailureClass, latency_ms: ?u32 },
-    fatal: struct { class: health.FailureClass, latency_ms: ?u32 },
-    fatal_but_switchable: struct { class: health.FailureClass, latency_ms: ?u32 },
-    throttled: struct { latency_ms: u32, retry_after_ms: ?u64 },
+    done: CompletedAttempt,
+    retryable: FailedAttempt,
+    fatal: FailedAttempt,
+    fatal_but_switchable: FailedAttempt,
+    throttled: ThrottledAttempt,
     window_overflow,
 
     pub fn latencyMs(self: AttemptOutcome) ?u32 {
@@ -503,44 +528,41 @@ pub const test_dispatch_tests_budget = struct {
     }
 
     /// 将测试局部的 `select(...)` 方法适配为 `retry.SelectFn`。
-    fn selectFn(instance: anytype) dispatch.retry.SelectFn {
-        const T = @TypeOf(instance.*);
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(
-                context: *anyopaque,
-                allocator: Allocator,
-                group: []const u8,
-                model: []const u8,
-                exclude: []const []const u8,
-                sticky: ?[]const u8,
-                min_context: ?u64,
-            ) anyerror!dispatch.dispatcher.SelectionOutcome {
-                const self: *T = @ptrCast(@alignCast(context));
-                return self.select(allocator, group, model, exclude, sticky, min_context);
-            }
-        }.call };
+    fn selectFn(instance: *RetrySelectStub) dispatch.retry.SelectFn {
+        return .{ .context = instance, .call_fn = selectTestCandidate };
+    }
+
+    fn selectTestCandidate(
+        context: *anyopaque,
+        allocator: Allocator,
+        group: []const u8,
+        model: []const u8,
+        exclude: []const []const u8,
+        sticky: ?[]const u8,
+        min_context: ?u64,
+    ) anyerror!dispatch.dispatcher.SelectionOutcome {
+        const self: *RetrySelectStub = @ptrCast(@alignCast(context));
+        return self.select(allocator, group, model, exclude, sticky, min_context);
     }
 
     /// 将测试局部的 `attempt(...)` 方法适配为 `retry.AttemptFn`。
-    fn attemptFn(instance: anytype) dispatch.retry.AttemptFn {
-        const T = @TypeOf(instance.*);
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(context: *anyopaque, candidate: *const Candidate) anyerror!AttemptOutcome {
-                const self: *T = @ptrCast(@alignCast(context));
-                return self.attempt(candidate);
-            }
-        }.call };
+    fn attemptFn(instance: *RetryAttemptStub) dispatch.retry.AttemptFn {
+        return .{ .context = instance, .call_fn = attemptTestCandidate };
+    }
+
+    fn attemptTestCandidate(context: *anyopaque, candidate: *const Candidate) anyerror!AttemptOutcome {
+        const self: *RetryAttemptStub = @ptrCast(@alignCast(context));
+        return self.attempt(candidate);
     }
 
     /// 将测试局部的 `report(...)` 方法适配为 `retry.ReportFn`。
-    fn reportFn(instance: anytype) dispatch.retry.ReportFn {
-        const T = @TypeOf(instance.*);
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(context: *anyopaque, unit_key: []const u8, report: dispatch.AttemptReport) void {
-                const self: *T = @ptrCast(@alignCast(context));
-                self.report(unit_key, report);
-            }
-        }.call };
+    fn reportFn(instance: *RetryReportStub) dispatch.retry.ReportFn {
+        return .{ .context = instance, .call_fn = reportTestAttempt };
+    }
+
+    fn reportTestAttempt(context: *anyopaque, unit_key: []const u8, report: dispatch.AttemptReport) void {
+        const self: *RetryReportStub = @ptrCast(@alignCast(context));
+        self.report(unit_key, report);
     }
 
     // ---------------------------------------------------------------------------
@@ -1095,38 +1117,38 @@ pub const test_dispatch_tests_channel_downgrade = struct {
     };
 
     fn selectFn(instance: *Harness) dispatch.retry.SelectFn {
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(
-                context: *anyopaque,
-                allocator: Allocator,
-                group: []const u8,
-                model: []const u8,
-                exclude: []const []const u8,
-                sticky: ?[]const u8,
-                min_context: ?u64,
-            ) anyerror!dispatch.dispatcher.SelectionOutcome {
-                const self: *Harness = @ptrCast(@alignCast(context));
-                return self.select(allocator, group, model, exclude, sticky, min_context);
-            }
-        }.call };
+        return .{ .context = instance, .call_fn = selectTestCandidate };
+    }
+
+    fn selectTestCandidate(
+        context: *anyopaque,
+        allocator: Allocator,
+        group: []const u8,
+        model: []const u8,
+        exclude: []const []const u8,
+        sticky: ?[]const u8,
+        min_context: ?u64,
+    ) anyerror!dispatch.dispatcher.SelectionOutcome {
+        const self: *Harness = @ptrCast(@alignCast(context));
+        return self.select(allocator, group, model, exclude, sticky, min_context);
     }
 
     fn attemptFn(instance: *Harness) dispatch.retry.AttemptFn {
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(context: *anyopaque, selected: *const Candidate) anyerror!AttemptOutcome {
-                const self: *Harness = @ptrCast(@alignCast(context));
-                return self.attempt(selected);
-            }
-        }.call };
+        return .{ .context = instance, .call_fn = attemptTestCandidate };
+    }
+
+    fn attemptTestCandidate(context: *anyopaque, selected: *const Candidate) anyerror!AttemptOutcome {
+        const self: *Harness = @ptrCast(@alignCast(context));
+        return self.attempt(selected);
     }
 
     fn reportFn(instance: *Harness) dispatch.retry.ReportFn {
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(context: *anyopaque, unit_key: []const u8, report_value: dispatch.AttemptReport) void {
-                const self: *Harness = @ptrCast(@alignCast(context));
-                self.report(unit_key, report_value);
-            }
-        }.call };
+        return .{ .context = instance, .call_fn = reportTestAttempt };
+    }
+
+    fn reportTestAttempt(context: *anyopaque, unit_key: []const u8, report_value: dispatch.AttemptReport) void {
+        const self: *Harness = @ptrCast(@alignCast(context));
+        self.report(unit_key, report_value);
     }
 
     test "首个候选渠道级 4xx 后切换到第二个并成功" {
@@ -1264,9 +1286,9 @@ pub const test_dispatch_tests_dispatch = struct {
 
     const ChannelSettings = gateway_core_ct.ChannelSettings;
 
-    const HealthTable = dispatch.HealthTable;
-
     const MemoryHealthTable = dispatch.MemoryHealthTable;
+
+    const HealthTable = dispatch.HealthTable;
 
     const AttemptReport = dispatch.AttemptReport;
 
@@ -1398,42 +1420,39 @@ pub const test_dispatch_tests_dispatch = struct {
         );
     }
 
-    fn selectFn(instance: anytype) dispatch.retry.SelectFn {
-        const T = @TypeOf(instance.*);
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(
-                context: *anyopaque,
-                allocator: Allocator,
-                group: []const u8,
-                model: []const u8,
-                exclude: []const []const u8,
-                sticky: ?[]const u8,
-                min_context: ?u64,
-            ) anyerror!dispatch.dispatcher.SelectionOutcome {
-                const self: *T = @ptrCast(@alignCast(context));
-                return self.select(allocator, group, model, exclude, sticky, min_context);
-            }
-        }.call };
+    fn selectFn(instance: *RetrySelectStub) dispatch.retry.SelectFn {
+        return .{ .context = instance, .call_fn = selectTestCandidate };
     }
 
-    fn attemptFn(instance: anytype) dispatch.retry.AttemptFn {
-        const T = @TypeOf(instance.*);
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(context: *anyopaque, selected: *const dispatch.Candidate) anyerror!AttemptOutcome {
-                const self: *T = @ptrCast(@alignCast(context));
-                return self.attempt(selected);
-            }
-        }.call };
+    fn selectTestCandidate(
+        context: *anyopaque,
+        allocator: Allocator,
+        group: []const u8,
+        model: []const u8,
+        exclude: []const []const u8,
+        sticky: ?[]const u8,
+        min_context: ?u64,
+    ) anyerror!dispatch.dispatcher.SelectionOutcome {
+        const self: *RetrySelectStub = @ptrCast(@alignCast(context));
+        return self.select(allocator, group, model, exclude, sticky, min_context);
     }
 
-    fn reportFn(instance: anytype) dispatch.retry.ReportFn {
-        const T = @TypeOf(instance.*);
-        return .{ .context = @ptrCast(instance), .call_fn = struct {
-            fn call(context: *anyopaque, unit_key: []const u8, report: AttemptReport) void {
-                const self: *T = @ptrCast(@alignCast(context));
-                self.report(unit_key, report);
-            }
-        }.call };
+    fn attemptFn(instance: *RetryAttemptStub) dispatch.retry.AttemptFn {
+        return .{ .context = instance, .call_fn = attemptTestCandidate };
+    }
+
+    fn attemptTestCandidate(context: *anyopaque, selected: *const dispatch.Candidate) anyerror!AttemptOutcome {
+        const self: *RetryAttemptStub = @ptrCast(@alignCast(context));
+        return self.attempt(selected);
+    }
+
+    fn reportFn(instance: *RetryReportStub) dispatch.retry.ReportFn {
+        return .{ .context = instance, .call_fn = reportTestAttempt };
+    }
+
+    fn reportTestAttempt(context: *anyopaque, unit_key: []const u8, report: AttemptReport) void {
+        const self: *RetryReportStub = @ptrCast(@alignCast(context));
+        self.report(unit_key, report);
     }
 
     // ---------------------------------------------------------------------------
@@ -1834,38 +1853,38 @@ pub const test_dispatch_tests_retry_ownership = struct {
     }
 
     fn selectFn(instance: *SelectScript) dispatch.retry.SelectFn {
-        return .{ .context = instance, .call_fn = struct {
-            fn call(
-                context: *anyopaque,
-                allocator: Allocator,
-                group: []const u8,
-                model: []const u8,
-                exclude: []const []const u8,
-                sticky: ?[]const u8,
-                min_context: ?u64,
-            ) anyerror!dispatch.dispatcher.SelectionOutcome {
-                const self: *SelectScript = @ptrCast(@alignCast(context));
-                return self.select(allocator, group, model, exclude, sticky, min_context);
-            }
-        }.call };
+        return .{ .context = instance, .call_fn = selectTestCandidate };
+    }
+
+    fn selectTestCandidate(
+        context: *anyopaque,
+        allocator: Allocator,
+        group: []const u8,
+        model: []const u8,
+        exclude: []const []const u8,
+        sticky: ?[]const u8,
+        min_context: ?u64,
+    ) anyerror!dispatch.dispatcher.SelectionOutcome {
+        const self: *SelectScript = @ptrCast(@alignCast(context));
+        return self.select(allocator, group, model, exclude, sticky, min_context);
     }
 
     fn attemptFn(instance: *AttemptScript) dispatch.retry.AttemptFn {
-        return .{ .context = instance, .call_fn = struct {
-            fn call(context: *anyopaque, selected: *const dispatch.Candidate) anyerror!dispatch.AttemptOutcome {
-                const self: *AttemptScript = @ptrCast(@alignCast(context));
-                return self.attempt(selected);
-            }
-        }.call };
+        return .{ .context = instance, .call_fn = attemptTestCandidate };
+    }
+
+    fn attemptTestCandidate(context: *anyopaque, selected: *const dispatch.Candidate) anyerror!dispatch.AttemptOutcome {
+        const self: *AttemptScript = @ptrCast(@alignCast(context));
+        return self.attempt(selected);
     }
 
     fn reportFn(instance: *ReportSink) dispatch.retry.ReportFn {
-        return .{ .context = instance, .call_fn = struct {
-            fn call(context: *anyopaque, unit_key: []const u8, attempt_report: dispatch.AttemptReport) void {
-                const self: *ReportSink = @ptrCast(@alignCast(context));
-                self.report(unit_key, attempt_report);
-            }
-        }.call };
+        return .{ .context = instance, .call_fn = reportTestAttempt };
+    }
+
+    fn reportTestAttempt(context: *anyopaque, unit_key: []const u8, attempt_report: dispatch.AttemptReport) void {
+        const self: *ReportSink = @ptrCast(@alignCast(context));
+        self.report(unit_key, attempt_report);
     }
 
     test "覆盖 last_switchable 时释放旧副本并移交新候选" {

@@ -382,14 +382,16 @@ pub const test_forward_tests_pipeline = struct {
         }
     };
 
+    const StubResponse = struct {
+        status: u16,
+        content_type: []const u8,
+        retry_after_ms: ?u64 = null,
+        chunks: []const []const u8,
+        read_failure: ?anyerror = null,
+    };
+
     const StubPlan = union(enum) {
-        response: struct {
-            status: u16,
-            content_type: []const u8,
-            retry_after_ms: ?u64 = null,
-            chunks: []const []const u8,
-            read_failure: ?anyerror = null,
-        },
+        response: StubResponse,
         failure: anyerror,
     };
 
@@ -852,12 +854,17 @@ pub const test_forward_tests_pipeline = struct {
         try testing.expectEqual(@as(usize, 1), stub.response_body.deinit_calls);
     }
 
+    const CrossProtocolStreamCase = struct {
+        inbound: pipeline_types.ProtocolKind,
+        provider: []const u8,
+    };
+
     test "跨协议流式明确拒绝并关闭上游 body" {
         var arena = std_ct.heap.ArenaAllocator.init(testing.allocator);
         defer arena.deinit();
         const allocator = arena.allocator();
         const timeouts = core.Timeouts.initial;
-        const cases = [_]struct { inbound: pipeline_types.ProtocolKind, provider: []const u8 }{
+        const cases = [_]CrossProtocolStreamCase{
             .{ .inbound = .openai, .provider = "claude" },
             .{ .inbound = .anthropic, .provider = "gemini" },
             .{ .inbound = .openai, .provider = "openai-resp" },

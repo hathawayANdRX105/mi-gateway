@@ -57,11 +57,6 @@ pub const Gateway = struct {
         return self.router;
     }
 
-    /// 分派器端口（与转发阶段的重试循环共享同一实例）。
-    pub fn dispatcherHandle(self: *const Gateway) gateway_dispatch.Dispatch {
-        return self.dispatcher.dispatch();
-    }
-
     /// 响应缓存命中/未命中计数器。
     pub fn cacheStats(self: *const Gateway) ?gateway_cache.CacheStats {
         const cache = self.response_cache orelse return null;
