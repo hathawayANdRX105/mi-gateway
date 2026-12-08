@@ -652,6 +652,32 @@ test "渠道记录经 json 往返转换" {
     }
 }
 
+test "已退役的渠道级 groups 键按未知字段忽略" {
+    const allocator = std.testing.allocator;
+    const text =
+        \\{"meta":{"key":"ch-1","schemaVersion":1,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-02T03:04:05Z"},
+        \\ "name":"main","providerType":"openai","baseUrl":"https://api.example.com",
+        \\ "keys":[{"index":0,"secret":"sk-x","rpmLimit":60}],"maxConcurrency":8,"status":1,
+        \\ "groups":["default","vip"],"settings":{"priority":2,"custom":"kept"}}
+    ;
+    const outcome = try ChannelRecord.fromJson(allocator, text);
+    switch (outcome) {
+        .value => |record| {
+            var owned = record;
+            defer owned.deinit(allocator);
+            try std.testing.expectEqual(@as(usize, 1), owned.keys.len);
+            // 序列化结果不再含 groups：读端契约以该字段缺席为准。
+            const encoded = try owned.toJson(allocator);
+            defer allocator.free(encoded);
+            try std.testing.expect(std.mem.indexOf(u8, encoded, "groups") == null);
+        },
+        .failure => |failure| {
+            defer failure.deinit(allocator);
+            return error.UnexpectedParseFailure;
+        },
+    }
+}
+
 const __colocated_test_namespace = @This();
 
 // ---- 从 core/tests/channel_settings.zig 迁入的就近测试 ----

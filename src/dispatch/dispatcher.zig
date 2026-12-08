@@ -662,8 +662,6 @@ pub const test_dispatch_tests_concurrency = struct {
     pub fn snapshotOne(a: std_ct.mem.Allocator, group: []const u8, model: []const u8) !*dispatch.Snapshot {
         const snapshot = try emptySnapshot(a);
         const channel = try a.create(gateway_core_ct.ChannelRecord);
-        const groups = try a.alloc([]const u8, 1);
-        groups[0] = try a.dupe(u8, group);
         channel.* = .{
             .meta = .{
                 .key = try a.dupe(u8, "channel-1"),
@@ -1147,6 +1145,86 @@ pub const test_dispatch_tests_dispatch = struct {
         var resolved = picked.candidate;
         try std_ct.testing.expectEqualStrings("fb", resolved.unit.channel_key);
         resolved.deinit(a);
+    }
+
+    // 回退选路语义：渠道级 groups 退役后，回退候选与请求组无关，
+    // 只受 fallback 标志、启用状态与 key 存在性约束。
+    test "回退渠道可服务快照中没有路由单元的组" {
+        const a = std_ct.testing.allocator;
+        const keys = try a.alloc(ChannelKey, 1);
+        keys[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-zero"), .rpm_limit = 0 };
+        const channels = [_]ChannelRecord{try channelFrom(
+            a,
+            "fb",
+            "https://upstream.example",
+            keys,
+            .{ .fallback = true },
+        )};
+
+        const fixture = try Fixture.init(a, try snapshotWith(a, &.{}, &channels), .{ .real = std_ct.testing.io });
+        defer {
+            fixture.deinit();
+            a.destroy(fixture);
+        }
+
+        // 没有任何路由单元，且请求组与渠道历史组成员无关 → 仍产出回退候选。
+        const picked = try fixture.dispatcher.select(a, "premium", "m", &.{}, null, null);
+        try std_ct.testing.expect(picked == .candidate);
+        var resolved = picked.candidate;
+        try std_ct.testing.expectEqualStrings("premium", resolved.unit.group);
+        resolved.deinit(a);
+    }
+
+    test "禁用或没有 key 的回退渠道不产出候选" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        const disabled_keys = try a.alloc(ChannelKey, 1);
+        disabled_keys[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-off"), .rpm_limit = 0 };
+        var disabled = try channelFrom(a, "fb-off", "https://upstream.example", disabled_keys, .{ .fallback = true });
+        disabled.status = 2; // 手动禁用，取值见 ChannelRecord.status 的注释
+        const keyless = try channelFrom(a, "fb-empty", "https://upstream.example", &.{}, .{ .fallback = true });
+        const channels = [_]ChannelRecord{ disabled, keyless };
+
+        const fixture = try Fixture.init(a, try snapshotWith(a, &.{}, &channels), .{ .real = std_ct.testing.io });
+        defer fixture.deinit();
+
+        const picked = try fixture.dispatcher.select(a, "default", "m", &.{}, null, null);
+        try std_ct.testing.expect(picked == .failure);
+        switch (picked.failure) {
+            .model_unknown => {},
+            else => return error.TestUnexpectedOutcome,
+        }
+    }
+
+    test "多个回退渠道并存时每次 select 的候选都可释放" {
+        const a = std_ct.testing.allocator;
+        const keys_one = try a.alloc(ChannelKey, 1);
+        keys_one[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-one"), .rpm_limit = 0 };
+        const keys_two = try a.alloc(ChannelKey, 1);
+        keys_two[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-two"), .rpm_limit = 0 };
+        const channels = [_]ChannelRecord{
+            try channelFrom(a, "fb-1", "https://upstream.example", keys_one, .{ .fallback = true }),
+            try channelFrom(a, "fb-2", "https://upstream.example", keys_two, .{ .fallback = true }),
+        };
+
+        const fixture = try Fixture.init(a, try snapshotWith(a, &.{}, &channels), .{ .real = std_ct.testing.io });
+        defer {
+            fixture.deinit();
+            a.destroy(fixture);
+        }
+
+        // 无单元 → 两个渠道都产出回退候选；重复调用验证分配/释放成对（泄漏检查分配器）。
+        for (0..3) |_| {
+            const picked = try fixture.dispatcher.select(a, "default", "m", &.{}, null, null);
+            try std_ct.testing.expect(picked == .candidate);
+            const from_fallback = std_ct.mem.eql(u8, picked.candidate.unit.channel_key, "fb-1") or
+                std_ct.mem.eql(u8, picked.candidate.unit.channel_key, "fb-2");
+            try std_ct.testing.expect(from_fallback);
+            var resolved = picked.candidate;
+            resolved.deinit(a);
+        }
     }
 };
 
