@@ -20,6 +20,9 @@ pub const ForwardedResponse = struct {
     body: gateway_pipeline.ByteStream,
 };
 
+/// 为 `T` 生成 `Egress` 的函数表适配器：`T` 须提供
+/// `execute(allocator, alias, url, headers, body, timeouts)`。
+/// 直连实现与测试替身不同，因此按类型参数生成结构体，而不是共享一个具名单例。
 fn EgressImpl(comptime T: type) type {
     return struct {
         fn execute(

@@ -31,6 +31,8 @@ pub const Hold = metering.Hold;
 pub const Insufficient = metering.Insufficient;
 pub const Ledger = metering.Ledger;
 
+/// 为 `T` 生成 `BalanceLedger` 的查询适配器：`T` 须提供 `available(user_key, token_key)`。
+/// 账本实现不同，因此按类型参数生成结构体；普通函数体内仍不声明类型。
 fn BalanceLedgerImpl(comptime T: type) type {
     return struct {
         fn available(context: *anyopaque, user_key: []const u8, token_key: []const u8) i64 {
@@ -669,9 +671,10 @@ pub const test_metering_tests_ledger = struct {
             .rounds = 200,
         };
         const releaser = try std_ct.Thread.spawn(.{}, ReleaseReseedContext.preholdRelease, .{&context});
-        defer releaser.join();
         const reseeder = try std_ct.Thread.spawn(.{}, ReleaseReseedContext.reseedLoop, .{&context});
-        defer reseeder.join();
+        // 必须等两个线程都退出再断言：defer 的 join 到测试块结束才执行，断言会读到中间值。
+        releaser.join();
+        reseeder.join();
 
         // 全部预扣都已释放：余额正好是重载额度，而不是额度加任何一笔退款。
         try std_ct.testing.expectEqual(@as(i64, 5_000), ledger.available("user1", "tok1"));

@@ -27,6 +27,8 @@ const ir = @import("ir.zig");
 pub const Protocol = adapter.Protocol;
 pub const AdapterError = adapter.AdapterError;
 
+/// 为 `T` 生成 `StreamEncoder` 的函数表适配器：`T` 须提供 encodeEvent /
+/// finish / markDone / deinit。每种协议的流编码器持有自己的状态，因此按类型参数生成结构体。
 fn StreamEncoderImpl(comptime T: type) type {
     return struct {
         fn encodeEvent(context: *anyopaque, allocator: Allocator, event: *const ir.StreamEvent) anyerror![][]const u8 {
@@ -107,6 +109,9 @@ pub const StreamEncoder = struct {
     }
 };
 
+/// 为 `T` 生成 `FormatCodec` 的函数表适配器：`T` 须提供 format / decodeRequest /
+/// encodeRequest / decodeResponse / encodeResponse / decodeEvent / streamEncoder。
+/// 每种协议格式一个实现，因此按类型参数生成结构体。
 fn FormatCodecImpl(comptime T: type) type {
     return struct {
         fn format(context: *anyopaque) Protocol {

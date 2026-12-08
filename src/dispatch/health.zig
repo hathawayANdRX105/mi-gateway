@@ -68,6 +68,9 @@ pub const unauthorized_escalation_threshold = outcome.unauthorized_escalation_th
 pub const throttleCooldownDurationMs = cooldown.throttleCooldownDurationMs;
 pub const cooldownDurationMs = cooldown.cooldownDurationMs;
 
+/// 为 `T` 生成 `HealthTable` 的函数表适配器：`T` 须提供 get / record / recordTps /
+/// isSelectable / coolingRemainingMs / forceRecall / setting。
+/// 每个健康表实现生成的回调都不同，因此按类型参数生成结构体。
 fn HealthTableAdapter(comptime T: type) type {
     return struct {
         fn get(context: *anyopaque, unit_key: []const u8) HealthState {

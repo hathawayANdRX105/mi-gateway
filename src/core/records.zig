@@ -59,6 +59,7 @@ pub const ParseFailure = struct {
 };
 
 /// 解析结果：成功带值，失败带 [`ParseFailure`]。
+/// 按记录类型参数化：每种记录得到独立的联合类型，成功值保留原类型。
 pub fn ParseOutcome(comptime T: type) type {
     return union(enum) {
         value: T,

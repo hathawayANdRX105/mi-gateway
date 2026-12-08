@@ -163,6 +163,8 @@ pub const RetryPolicy = struct {
     pub const initial: RetryPolicy = .{ .max_attempts = 5, .total_budget_ms = 45_000 };
 };
 
+/// 为 `T` 生成 `DispatcherHandle` 的函数表适配器：`T` 须提供 acquireSnapshot / setSnapshot。
+/// 管理面端口保留可替换契约，因此按类型参数生成结构体。
 fn DispatcherHandleImpl(comptime T: type) type {
     return struct {
         fn acquireSnapshot(context: *anyopaque) ?DispatcherHandle.SnapshotLease {

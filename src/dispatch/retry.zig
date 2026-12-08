@@ -11,6 +11,8 @@ const DispatchError = dispatcher.DispatchError;
 pub const RetryPolicy = gateway_core.dispatch.RetryPolicy;
 const gateway_core = @import("gateway_core");
 
+/// 为 `T` 生成 `TimeControl` 的回调适配器：`T` 须提供 `sleepMs(io, ms)`。
+/// 真实时钟与测试时钟各自实现，因此按类型参数生成结构体。
 fn TimeControlAdapter(comptime T: type) type {
     return struct {
         fn sleep(context: *anyopaque, io: std.Io, ms: u64) anyerror!void {

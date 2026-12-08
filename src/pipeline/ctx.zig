@@ -13,6 +13,8 @@ pub const Header = struct {
     value: []const u8,
 };
 
+/// 为 `T` 生成 `ByteStream` 的函数表适配器：`T` 须提供 `next()` 与 `deinit()`。
+/// 每个流实现生成的回调都不同，因此按类型参数生成结构体，而不是共享一个具名单例。
 fn ByteStreamImpl(comptime T: type) type {
     return struct {
         fn next(context: *anyopaque) anyerror!?[]const u8 {

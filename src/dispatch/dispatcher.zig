@@ -40,6 +40,8 @@ pub const SelectionOutcome = union(enum) {
     failure: DispatchError,
 };
 
+/// 为 `T` 生成 `Dispatch` 的函数表适配器：`T` 须提供 select / report / reportTps /
+/// channelName。公开端口保留可替换契约，因此按类型参数生成结构体。
 fn DispatchAdapter(comptime T: type) type {
     return struct {
         fn select(
