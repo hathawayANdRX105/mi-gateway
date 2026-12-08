@@ -214,8 +214,6 @@ pub const test_dispatch_tests_assemble = struct {
 
         const keys = try a.alloc(gateway_core.ChannelKey, 1);
         keys[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-test"), .rpm_limit = 0 };
-        const groups = try a.alloc([]const u8, 1);
-        groups[0] = try a.dupe(u8, "default");
         try snapshot.setChannel(.{
             .meta = .{
                 .key = try a.dupe(u8, "ch1"),
@@ -230,7 +228,6 @@ pub const test_dispatch_tests_assemble = struct {
             .keys = keys,
             .max_concurrency = 10,
             .status = gateway_core.status_enabled,
-            .groups = groups,
             .settings = .{},
         });
         return snapshot;
@@ -423,7 +420,6 @@ pub const test_dispatch_tests_dispatch = struct {
         key: []const u8,
         base_url: []const u8,
         keys: []ChannelKey,
-        groups: []const []const u8,
         settings: ChannelSettings,
     ) !ChannelRecord {
         return .{
@@ -434,7 +430,6 @@ pub const test_dispatch_tests_dispatch = struct {
             .keys = keys,
             .max_concurrency = 10,
             .status = gateway_core.status_enabled,
-            .groups = groups,
             .settings = settings,
         };
     }
@@ -442,9 +437,7 @@ pub const test_dispatch_tests_dispatch = struct {
     fn channel(a: Allocator, key: []const u8, secret: []const u8, base_url: []const u8) !ChannelRecord {
         const keys = try a.alloc(ChannelKey, 1);
         keys[0] = .{ .index = 0, .secret = try a.dupe(u8, secret), .rpm_limit = 0 };
-        const groups = try a.alloc([]const u8, 1);
-        groups[0] = try a.dupe(u8, "default");
-        return channelFrom(a, key, base_url, keys, groups, .{});
+        return channelFrom(a, key, base_url, keys, .{});
     }
 
     fn cand(a: Allocator, key: []const u8) !dispatch.Candidate {

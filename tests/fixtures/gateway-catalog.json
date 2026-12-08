@@ -20,9 +20,6 @@
       ],
       "maxConcurrency": 8,
       "status": 1,
-      "groups": [
-        "demo-group"
-      ],
       "settings": {
         "priority": 0,
         "context_window": 0,

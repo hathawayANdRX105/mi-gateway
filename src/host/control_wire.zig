@@ -684,7 +684,7 @@ test "目录线上形状经 json 往返转换" {
     const text =
         \\{"channels":[{"meta":{"key":"ch-1","schemaVersion":1,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
         \\"name":"main","providerType":"openai","baseUrl":"https://api.example.com",
-        \\"keys":[{"index":0,"secret":"sk-x","rpmLimit":0}],"maxConcurrency":8,"status":1,"groups":["default"],"settings":{}}],
+        \\"keys":[{"index":0,"secret":"sk-x","rpmLimit":0}],"maxConcurrency":8,"status":1,"settings":{}}],
         \\"units":[],"groups":[{"name":"default","enabled":true,"multiplier":1.5,"allowedModels":["gpt-4o"]}],
         \\"users":[],"tokens":[],"quotas":[],"prices":[{"model":"gpt-4o","group":"","input_per_m":750000,"output_per_m":1500000,"cache_per_m":0}]}
     ;

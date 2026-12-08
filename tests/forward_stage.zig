@@ -199,8 +199,6 @@ const test_forward_stage_tests_stage = struct {
     fn channel(a: Allocator, key: []const u8) !gateway_core.ChannelRecord {
         const keys = try a.alloc(gateway_core.ChannelKey, 1);
         keys[0] = .{ .index = 0, .secret = try a.dupe(u8, "secret"), .rpm_limit = 0 };
-        const groups = try a.alloc([]const u8, 1);
-        groups[0] = try a.dupe(u8, "default");
         return .{
             .meta = try meta(a, key),
             .name = try a.dupe(u8, key),
@@ -209,7 +207,6 @@ const test_forward_stage_tests_stage = struct {
             .keys = keys,
             .max_concurrency = 1,
             .status = 1,
-            .groups = groups,
             .settings = .{},
         };
     }

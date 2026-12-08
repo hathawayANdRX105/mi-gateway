@@ -236,7 +236,6 @@ test "快照保存渠道并过滤启用路由单元" {
         .keys = &.{},
         .max_concurrency = 4,
         .status = status_enabled,
-        .groups = &.{},
     };
     try snapshot.setChannel(channel);
 

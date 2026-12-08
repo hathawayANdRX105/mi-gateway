@@ -440,38 +440,6 @@ fn parseKeys(
     return .{ .value = items };
 }
 
-/// 解析 `groups` 字符串数组；失败时释放已复制的字符串。
-fn parseGroups(
-    allocator: Allocator,
-    array: std.json.Array,
-) Allocator.Error!records.ParseOutcome([]const []const u8) {
-    var items: std.ArrayListUnmanaged([]const u8) = .empty;
-    var committed = false;
-    defer if (!committed) {
-        for (items.items) |item| records.free(allocator, item);
-        items.deinit(allocator);
-    };
-
-    for (array.items) |item| {
-        const text = switch (item) {
-            .string => |inner| inner,
-            else => return .{ .failure = try records.ParseFailure.init(
-                allocator,
-                "field `groups`: expected strings",
-                .{},
-            ) },
-        };
-        const owned = try records.dupe(allocator, text);
-        errdefer records.free(allocator, owned);
-        try items.append(allocator, owned);
-    }
-
-    const slice = try items.toOwnedSlice(allocator);
-    committed = true;
-
-    return .{ .value = slice };
-}
-
 /// 上游渠道：派发可以选择的、外部提供方的访问点。
 ///
 /// 有意的差异：多个 key 拆成 `keys` 列表，派发粒度是 key 而不是渠道。
@@ -487,8 +455,6 @@ pub const ChannelRecord = struct {
     max_concurrency: u32,
     /// 1 启用 / 2 手动禁用 / 3 自动熔断（由健康观测驱动、中心聚合决定）。
     status: u8,
-    /// 该渠道可见/可用的组；对应 `GroupRecord.id`。
-    groups: []const []const u8,
     /// 渠道级覆盖项（见 [`ChannelSettings`]）。
     settings: ChannelSettings = .{},
 
@@ -499,7 +465,6 @@ pub const ChannelRecord = struct {
         records.free(allocator, self.base_url);
         for (self.keys) |*key| key.deinit(allocator);
         allocator.free(self.keys);
-        records.freeList(allocator, self.groups);
         self.settings.deinit(allocator);
     }
 
@@ -512,7 +477,6 @@ pub const ChannelRecord = struct {
             .keys = &.{},
             .max_concurrency = self.max_concurrency,
             .status = self.status,
-            .groups = &.{},
         };
         errdefer out.deinit(allocator);
 
@@ -535,7 +499,6 @@ pub const ChannelRecord = struct {
         };
 
         out.keys = keys;
-        out.groups = try records.dupeList(allocator, self.groups);
         out.settings = try self.settings.deepDupe(allocator);
 
         return out;
@@ -567,7 +530,6 @@ pub const ChannelRecord = struct {
         var provider_type: []const u8 = "";
         var base_url: []const u8 = "";
         var keys: []ChannelKey = &.{};
-        var groups: []const []const u8 = &.{};
         var settings = ChannelSettings{};
         // 任何以值返回的 ParseFailure 都必须释放已经解析出的部分。
         var committed = false;
@@ -578,7 +540,6 @@ pub const ChannelRecord = struct {
             records.free(allocator, base_url);
             for (keys) |*key| key.deinit(allocator);
             allocator.free(keys);
-            records.freeList(allocator, groups);
             settings.deinit(allocator);
         };
 
@@ -592,13 +553,6 @@ pub const ChannelRecord = struct {
         const keys_array = records.jsonGetArray(object, "keys") orelse
             return .{ .failure = try records.ParseFailure.init(allocator, "field `keys`: expected an array", .{}) };
         keys = switch (try parseKeys(allocator, keys_array)) {
-            .value => |parsed| parsed,
-            .failure => |failure| return .{ .failure = failure },
-        };
-
-        const groups_array = records.jsonGetArray(object, "groups") orelse
-            return .{ .failure = try records.ParseFailure.init(allocator, "field `groups`: expected an array", .{}) };
-        groups = switch (try parseGroups(allocator, groups_array)) {
             .value => |parsed| parsed,
             .failure => |failure| return .{ .failure = failure },
         };
@@ -625,7 +579,6 @@ pub const ChannelRecord = struct {
             .keys = keys,
             .max_concurrency = max_concurrency,
             .status = status,
-            .groups = groups,
             .settings = settings,
         } };
     }
@@ -651,8 +604,6 @@ pub const ChannelRecord = struct {
         try jw.write(self.max_concurrency);
         try jw.objectField("status");
         try jw.write(self.status);
-        try jw.objectField("groups");
-        try records.writeStringList(&jw, self.groups);
         try jw.objectField("settings");
         try self.settings.writeJson(&jw);
         try jw.endObject();
@@ -667,7 +618,7 @@ test "渠道记录经 json 往返转换" {
         \\{"meta":{"key":"ch-1","schemaVersion":1,"logicalVersion":2,"origin":"center","updatedAt":"2024-01-02T03:04:05Z"},
         \\ "name":"main","providerType":"openai","baseUrl":"https://api.example.com",
         \\ "keys":[{"index":0,"secret":"sk-x","rpmLimit":60}],"maxConcurrency":8,"status":1,
-        \\ "groups":["default"],"settings":{"priority":2,"custom":"kept"}}
+        \\ "settings":{"priority":2,"custom":"kept"}}
     ;
     const outcome = try ChannelRecord.fromJson(allocator, text);
     switch (outcome) {
