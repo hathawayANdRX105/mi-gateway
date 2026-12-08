@@ -15,7 +15,7 @@ const Allocator = std.mem.Allocator;
 
 /// 一次目录响应。字符串、数组与记录全部由本结构拥有，`deinit` 负责释放。
 ///
-/// `channels` 与 `units` 复用数据面记录自身的 camelCase 序列化；`groups` /
+/// `channels` 与 `units` 复用数据面记录自身的 camelCase 序列化；
 /// `tokens` / `quotas` / `prices` 只在这一层存在线上视图。
 pub const CatalogWire = struct {
     channels: []records.ChannelRecord = &.{},
@@ -684,8 +684,8 @@ test "目录线上形状经 json 往返转换" {
     const text =
         \\{"channels":[{"meta":{"key":"ch-1","schemaVersion":1,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
         \\"name":"main","providerType":"openai","baseUrl":"https://api.example.com",
-        \\"keys":[{"index":0,"secret":"sk-x","rpmLimit":0}],"maxConcurrency":8,"status":1,"groups":["default"],"settings":{}}],
-        \\"units":[],"groups":[{"name":"default","enabled":true,"multiplier":1.5,"allowedModels":["gpt-4o"]}],
+        \\"keys":[{"index":0,"secret":"sk-x","rpmLimit":0}],"maxConcurrency":8,"status":1,"settings":{}}],
+        \\"units":[],
         \\"users":[],"tokens":[],"quotas":[],"prices":[{"model":"gpt-4o","group":"","input_per_m":750000,"output_per_m":1500000,"cache_per_m":0}]}
     ;
 

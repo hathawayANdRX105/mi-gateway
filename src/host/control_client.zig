@@ -608,10 +608,9 @@ test "目录 json 解析为快照并可发布" {
     const text =
         \\{"channels":[{"meta":{"key":"ch-1","schemaVersion":1,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
         \\"name":"main","providerType":"openai","baseUrl":"https://api.example.com",
-        \\"keys":[{"index":0,"secret":"sk-x","rpmLimit":0}],"maxConcurrency":8,"status":1,"groups":["default"],"settings":{}}],
+        \\"keys":[{"index":0,"secret":"sk-x","rpmLimit":0}],"maxConcurrency":8,"status":1,"settings":{}}],
         \\"units":[{"meta":{"key":"unit-1","schemaVersion":1,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
         \\"group":"default","publicModel":"gpt-4o","channelKey":"ch-1","keyIndex":0,"upstreamModel":"gpt-4o","weight":1,"status":1}],
-        \\"groups":[{"name":"default","enabled":true,"multiplier":1.25,"allowedModels":["gpt-4o"]}],
         \\"users":[{"meta":{"key":"user-1","schemaVersion":1,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
         \\"username":"u","displayName":"U","email":"u@example.com","quota":1000,"usedQuota":0,"requestCount":0,"group":"default","status":1,"role":1,"createdAt":"2024-01-01T00:00:00Z"}],
         \\"tokens":[{"hash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
