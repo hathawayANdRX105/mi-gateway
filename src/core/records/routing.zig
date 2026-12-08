@@ -3,7 +3,8 @@
 //! `RouteUnitRecord` 是内存派发单元（从不持久化）：快照加载器把渠道与 key、
 //! 模型展开成每个 (渠道, key, 上游模型) 三元组；保持 one-api abilities 的
 //! “渠道变化即重建索引” 语义，但重建发生在内存里。渠道的分组成员归属已退役：
-//! 分组只由 `RouteUnitRecord.group`（unit 级）与 `GroupRecord`（倍率等语义）承载，目录顶层 groups 段已删除。
+//! 分组只由 `RouteUnitRecord.group`（unit 级）与 `GroupRecord`（倍率语义）承载；
+//! 两者都不再从目录 groups 段解析，渠道不携带组成员。
 
 const std = @import("std");
 const records = @import("../records.zig");
