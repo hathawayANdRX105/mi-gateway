@@ -217,6 +217,8 @@ pub const HealthEntry = struct {
     state: HealthState,
 };
 
+/// 为 `T` 生成 `HealthHandle` 的函数表适配器：`T` 须提供 entries / setConfig / config。
+/// 管理面端口保留可替换契约，因此按类型参数生成结构体。
 fn HealthHandleImpl(comptime T: type) type {
     return struct {
         fn entries(context: *anyopaque, allocator: Allocator) Allocator.Error![]HealthEntry {

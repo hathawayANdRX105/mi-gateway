@@ -43,6 +43,8 @@ pub const NodeStats = struct {
     last_delay_ms: ?u16,
 };
 
+/// 为 `T` 生成 `ProxyPoolHandle` 的函数表适配器：`T` 须提供 install / nodeStats /
+/// adapterType。管理面端口保留可替换契约，因此按类型参数生成结构体。
 fn ProxyPoolHandleImpl(comptime T: type) type {
     return struct {
         fn install(context: *anyopaque, snapshot: ProxySnapshot) void {

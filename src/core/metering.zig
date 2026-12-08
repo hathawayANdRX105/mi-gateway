@@ -48,6 +48,8 @@ pub const ModelPrice = struct {
     }
 };
 
+/// 为 `T` 生成 `PriceTable` 的函数表适配器：`T` 须提供 `lookup(model, group)`。
+/// 计费域与测试实现不同，因此按类型参数生成结构体。
 fn PriceTableImpl(comptime T: type) type {
     return struct {
         fn lookup(context: *anyopaque, model: []const u8, group: []const u8) ?ModelPrice {
@@ -142,6 +144,8 @@ pub const PreholdOutcome = union(enum) {
     }
 };
 
+/// 为 `T` 生成 `Ledger` 的函数表适配器：`T` 须提供 prehold / settle / release / reseed。
+/// 内存账本与测试替身不同，因此按类型参数生成结构体。
 fn LedgerImpl(comptime T: type) type {
     return struct {
         fn prehold(context: *anyopaque, user_key: []const u8, token_key: []const u8, estimated: i64) PreholdOutcome {
@@ -225,6 +229,8 @@ pub const Ledger = struct {
     }
 };
 
+/// 为 `T` 生成 `SettleSink` 的函数表适配器：`T` 须提供 `submit(event)`。
+/// 投递实现不同，因此按类型参数生成结构体。
 fn SettleSinkImpl(comptime T: type) type {
     return struct {
         fn submit(context: *anyopaque, event: *const records.UsageEvent) void {

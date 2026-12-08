@@ -698,6 +698,8 @@ fn matchMultiplier(prices: []const GrantPrice, model: []const u8) f64 {
     return 1.0;
 }
 
+/// 为 `T` 生成带读写锁的代际快照槽：读者持租约，发布替换整代，最后一个租约释放后
+/// 回收旧值。`T` 是任意目录快照类型，因此按类型参数生成结构体。
 pub fn SharedSnapshot(comptime T: type) type {
     return struct {
         const Self = @This();

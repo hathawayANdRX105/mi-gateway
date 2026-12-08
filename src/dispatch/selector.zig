@@ -24,6 +24,8 @@ pub fn clampStickyBoost(boost: f64) f64 {
     return @min(boost, max_sticky_boost);
 }
 
+/// 为 `T` 生成 `Selector` 的函数表适配器：`T` 须提供 `pick(...)`。
+/// P2C、加权随机与测试选择器各自实现，因此按类型参数生成结构体。
 fn SelectorImpl(comptime T: type) type {
     return struct {
         fn pick(

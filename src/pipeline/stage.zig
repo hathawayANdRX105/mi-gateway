@@ -44,6 +44,8 @@ pub const StageRunOutcome = union(enum) {
     failure: StageError,
 };
 
+/// 为 `T` 生成 `Stage` 的函数表适配器：`T` 须提供 `name()` 与 `handle(*RequestCtx)`。
+/// 每个阶段实现生成的回调都不同，因此按类型参数生成结构体，而不是共享一个具名单例。
 fn StageImpl(comptime T: type) type {
     return struct {
         fn name(context: *anyopaque) []const u8 {

@@ -189,6 +189,8 @@ pub const Gated = struct {
 // 闸门接口
 // ============================================================================
 
+/// 为 `T` 生成 `Gate` 的函数表适配器：`T` 须提供 `name()` 与 `check(*GateCtx)`。
+/// 准入链容纳多种闸门实现，因此按类型参数生成结构体。
 fn GateImpl(comptime T: type) type {
     return struct {
         fn name(context: *anyopaque) []const u8 {
