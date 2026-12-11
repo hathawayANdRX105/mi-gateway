@@ -27,7 +27,7 @@ test "目录 golden fixture 解析计数与代表性字段" {
             defer owned.deinit(a);
             try std.testing.expectEqual(@as(usize, 1), owned.channels.len);
             try std.testing.expectEqual(@as(usize, 1), owned.units.len);
-            // groups 段已随分组退役删除（schemaVersion 3）。
+            // The fixture also pins the alias-owned route selector and layer boundary.
             try std.testing.expectEqual(@as(usize, 1), owned.users.len);
             try std.testing.expectEqual(@as(usize, 1), owned.tokens.len);
             try std.testing.expectEqual(@as(usize, 1), owned.quotas.len);
@@ -39,6 +39,9 @@ test "目录 golden fixture 解析计数与代表性字段" {
             try std.testing.expectEqualStrings("gpt-4o-mini", owned.units[0].upstream_model);
             try std.testing.expectEqualStrings("demo-group", owned.users[0].group);
             try std.testing.expectEqualStrings("demo-group", owned.tokens[0].record.group.?);
+            try std.testing.expect(owned.units[0].layer_strategy == .priority);
+            try std.testing.expect(owned.units[0].selector.? == .weighted_random);
+            try std.testing.expectEqual(@as(i64, 5), owned.units[0].priority);
             try std.testing.expect(owned.tokens[0].record.unlimited_quota);
             try std.testing.expectEqual(@as(i64, 999999), owned.quotas[0].remaining);
             try std.testing.expectApproxEqAbs(@as(f64, 500_000.0), owned.prices[0].output_per_m, 1e-6);

@@ -57,6 +57,7 @@ pub const DispatcherHandle = dispatch.DispatcherHandle;
 pub const RetryPolicy = dispatch.RetryPolicy;
 pub const status_enabled = dispatch.status_enabled;
 pub const SelectorKind = dispatch.SelectorKind;
+pub const LayerStrategy = dispatch.LayerStrategy;
 pub const Snapshot = dispatch.Snapshot;
 
 pub const ErrorCode = errors.ErrorCode;

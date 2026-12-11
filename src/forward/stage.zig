@@ -143,7 +143,7 @@ pub const ForwardStage = struct {
             model,
             retry_policy_lease.value.*,
             sticky_channel,
-            null,
+            estimate.tokens +| @as(u64, request.requested_max_tokens orelse 4096),
             retry.SelectFn.fromDispatch(self.dispatcher),
             .{ .context = &slots, .call_fn = stage_attempt.AttemptSlots.call },
             retry.ReportFn.fromDispatch(self.dispatcher),

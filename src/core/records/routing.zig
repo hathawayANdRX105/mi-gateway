@@ -7,6 +7,44 @@
 const std = @import("std");
 const records = @import("../records.zig");
 const Allocator = std.mem.Allocator;
+pub const SelectorKind = enum {
+    p2c,
+    weighted_random,
+
+    pub fn wireName(self: SelectorKind) []const u8 {
+        return switch (self) {
+            .p2c => "p2c",
+            .weighted_random => "weighted_random",
+        };
+    }
+
+    pub fn fromWire(text: []const u8) ?SelectorKind {
+        if (std.mem.eql(u8, text, "p2c")) return .p2c;
+        if (std.mem.eql(u8, text, "weighted_random")) return .weighted_random;
+        return null;
+    }
+};
+
+pub const LayerStrategy = enum {
+    legacy,
+    priority,
+    context,
+
+    pub fn wireName(self: LayerStrategy) []const u8 {
+        return switch (self) {
+            .legacy => "legacy",
+            .priority => "priority",
+            .context => "context",
+        };
+    }
+
+    pub fn fromWire(text: []const u8) ?LayerStrategy {
+        if (std.mem.eql(u8, text, "legacy")) return .legacy;
+        if (std.mem.eql(u8, text, "priority")) return .priority;
+        if (std.mem.eql(u8, text, "context")) return .context;
+        return null;
+    }
+};
 
 /// 用户组：携带费率倍率与可见模型。
 pub const GroupRecord = struct {
@@ -153,7 +191,12 @@ pub const RouteUnitRecord = struct {
     key_index: u32,
     /// 实际发往上游的模型名，例如 "gpt-4o-2024-08-06"。
     upstream_model: []const u8,
-    /// 采样先验 = 本字段 / 同模型候选权重之和；0 = 零基线份额，只剩探索观测流量。
+    /// alias 管理的层选择；默认值仅用于旧目录的渠道级兼容。
+    layer_strategy: LayerStrategy = .legacy,
+    /// null 表示沿用进程级选择器，非 null 表示别名显式选择。
+    selector: ?SelectorKind = null,
+    priority: i64 = 0,
+    context_window: u64 = 0,
     weight: u32,
     status: u8,
 
@@ -175,6 +218,10 @@ pub const RouteUnitRecord = struct {
             .upstream_model = "",
             .weight = self.weight,
             .status = self.status,
+            .layer_strategy = self.layer_strategy,
+            .selector = self.selector,
+            .priority = self.priority,
+            .context_window = self.context_window,
         };
         errdefer out.deinit(allocator);
 
@@ -217,6 +264,7 @@ pub const RouteUnitRecord = struct {
             .upstream_model = "",
             .weight = 0,
             .status = 0,
+            .layer_strategy = .legacy,
         };
         var committed = false;
         defer if (!committed) out.deinit(allocator);
@@ -227,6 +275,15 @@ pub const RouteUnitRecord = struct {
             return records.failOutcome(RouteUnitRecord, allocator, "field `weight`: expected an integer", .{});
         out.status = records.jsonGetInt(u8, object, "status") orelse
             return records.failOutcome(RouteUnitRecord, allocator, "field `status`: expected an integer", .{});
+        const layer_strategy = records.jsonGetString(object, "layerStrategy");
+        if (layer_strategy) |text| out.layer_strategy = LayerStrategy.fromWire(text) orelse
+            return records.failOutcome(RouteUnitRecord, allocator, "field `layerStrategy`: unknown strategy", .{});
+        out.priority = records.jsonGetInt(i64, object, "priority") orelse 0;
+        out.context_window = records.jsonGetInt(u64, object, "contextWindow") orelse 0;
+        if (records.jsonGetString(object, "selector")) |text| {
+            out.selector = SelectorKind.fromWire(text) orelse
+                return records.failOutcome(RouteUnitRecord, allocator, "field `selector`: unknown strategy", .{});
+        }
 
         out.group = try records.dupe(allocator, records.jsonGetString(object, "group") orelse
             return records.failOutcome(RouteUnitRecord, allocator, "field `group`: expected a string", .{}));
@@ -263,6 +320,16 @@ pub const RouteUnitRecord = struct {
         try jw.write(self.weight);
         try jw.objectField("status");
         try jw.write(self.status);
+        try jw.objectField("layerStrategy");
+        try jw.write(self.layer_strategy.wireName());
+        if (self.selector) |selector| {
+            try jw.objectField("selector");
+            try jw.write(selector.wireName());
+        }
+        try jw.objectField("priority");
+        try jw.write(self.priority);
+        try jw.objectField("contextWindow");
+        try jw.write(self.context_window);
         try jw.endObject();
 
         return allocator.dupe(u8, out.written());
@@ -315,7 +382,42 @@ test "路由单元记录解码 camelCase json" {
             try std.testing.expectEqual(@as(u32, 2), unit.key_index);
             try std.testing.expectEqual(@as(u32, 10), unit.weight);
             try std.testing.expectEqualStrings("gpt-4o-2024-08-06", unit.upstream_model);
+            try std.testing.expectEqual(LayerStrategy.legacy, unit.layer_strategy);
+            try std.testing.expect(unit.selector == null);
         },
         .failure => return error.UnexpectedParseFailure,
     }
+}
+
+test "别名路由策略经路由单元序列化往返" {
+    const allocator = std.testing.allocator;
+    const text =
+        \\{"meta":{"key":"route-1","schemaVersion":4,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
+        \\"group":"baseline","publicModel":"gpt-alias","channelKey":"channel-1","keyIndex":0,
+        \\"upstreamModel":"gpt-upstream","weight":7,"status":1,"layerStrategy":"priority",
+        \\"selector":"weighted_random","priority":12,"contextWindow":0}
+    ;
+    const parsed = try RouteUnitRecord.fromJson(allocator, text);
+    var route = switch (parsed) {
+        .value => |value| value,
+        .failure => return error.UnexpectedParseFailure,
+    };
+    defer route.deinit(allocator);
+
+    try std.testing.expectEqual(LayerStrategy.priority, route.layer_strategy);
+    try std.testing.expectEqual(SelectorKind.weighted_random, route.selector.?);
+    try std.testing.expectEqual(@as(i64, 12), route.priority);
+    try std.testing.expectEqual(@as(u64, 0), route.context_window);
+
+    const serialized = try route.toJson(allocator);
+    defer allocator.free(serialized);
+    const roundtrip = try RouteUnitRecord.fromJson(allocator, serialized);
+    var copy = switch (roundtrip) {
+        .value => |value| value,
+        .failure => return error.UnexpectedParseFailure,
+    };
+    defer copy.deinit(allocator);
+    try std.testing.expectEqual(LayerStrategy.priority, copy.layer_strategy);
+    try std.testing.expectEqual(SelectorKind.weighted_random, copy.selector.?);
+    try std.testing.expectEqual(@as(i64, 12), copy.priority);
 }

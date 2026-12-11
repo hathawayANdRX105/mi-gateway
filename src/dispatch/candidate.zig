@@ -33,6 +33,13 @@ pub fn resolveCandidate(
     candidate.upstream_model = try allocator.dupe(u8, unit.upstream_model);
     candidate.provider_type = try allocator.dupe(u8, channel.provider_type);
     candidate.settings = try channel.settings.deepDupe(allocator);
+    if (unit.layer_strategy == .context and unit.context_window != 0) {
+        const channel_window = channel.settings.context_window;
+        candidate.settings.context_window = if (channel_window == 0)
+            unit.context_window
+        else
+            @min(channel_window, unit.context_window);
+    }
 
     return candidate;
 }

@@ -32,6 +32,8 @@ pub const TokenRecord = identity.TokenRecord;
 pub const UserRecord = identity.UserRecord;
 pub const GroupRecord = routing.GroupRecord;
 pub const RouteUnitRecord = routing.RouteUnitRecord;
+pub const SelectorKind = routing.SelectorKind;
+pub const LayerStrategy = routing.LayerStrategy;
 pub const UsageEvent = usage.UsageEvent;
 
 // ============================================================================

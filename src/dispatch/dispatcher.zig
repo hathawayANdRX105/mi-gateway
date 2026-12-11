@@ -157,6 +157,8 @@ pub const Dispatcher = struct {
     snapshots: *gateway_core.gate.SharedSnapshot(Snapshot),
     health: *health_mod.MemoryHealthTable,
     selector_slot: SelectorSlot,
+    alias_p2c: selector_mod.P2cSelector,
+    alias_weighted_random: selector_mod.WeightedRandom,
     concurrency: *gateway_gate.concurrency.ConcurrencyState,
     clock: Clock,
     limits: std.StringHashMapUnmanaged(ratelimit.RateLimitSpec) = .empty,
@@ -177,6 +179,8 @@ pub const Dispatcher = struct {
             .snapshots = snapshotSlot(allocator, initial_snapshot),
             .health = health,
             .selector_slot = .{ .p2c = selector_mod.P2cSelector.init(concurrency, 2, selector_mod.initial_explore_rate) },
+            .alias_p2c = selector_mod.P2cSelector.init(concurrency, 2, selector_mod.initial_explore_rate),
+            .alias_weighted_random = selector_mod.WeightedRandom.init(selector_mod.initial_sticky_boost),
             .concurrency = concurrency,
             .clock = .{ .real = io },
             .rl = ratelimit.SlidingWindow.init(allocator, io),
@@ -227,6 +231,7 @@ pub const Dispatcher = struct {
             .p2c => |*selector| _ = selector.withToken(token),
             .custom => {},
         }
+        _ = self.alias_p2c.withToken(token);
         self.token = token;
         return self;
     }
@@ -236,6 +241,7 @@ pub const Dispatcher = struct {
             .p2c => |*selector| _ = selector.withLatencyDigest(digest),
             .custom => {},
         }
+        _ = self.alias_p2c.withLatencyDigest(digest);
         return self;
     }
 
@@ -244,6 +250,8 @@ pub const Dispatcher = struct {
             .p2c => |*selector| _ = selector.withStickyBoost(boost),
             .custom => {},
         }
+        _ = self.alias_p2c.withStickyBoost(boost);
+        self.alias_weighted_random = selector_mod.WeightedRandom.init(boost);
         return self;
     }
 
@@ -357,8 +365,9 @@ pub const Dispatcher = struct {
             const channel = snap.channels.getPtr(unit.channel_key) orelse continue;
             if (channel.status != gateway_core.status_enabled) continue;
             if (min_context) |need| {
-                const window = channel.settings.context_window;
-                if (window != 0 and window < need) continue;
+                const channel_window = channel.settings.context_window;
+                const layer_window = if (unit.layer_strategy == .context) unit.context_window else 0;
+                if ((channel_window != 0 and channel_window < need) or (layer_window != 0 and layer_window < need)) continue;
             }
             try filtered.append(allocator, unit);
         }
@@ -371,7 +380,11 @@ pub const Dispatcher = struct {
         defer allocator.free(priorities);
 
         for (candidates, priorities) |unit, *priority| {
-            priority.* = if (snap.channels.get(unit.channel_key)) |channel| channel.settings.priority else 0;
+            priority.* = switch (unit.layer_strategy) {
+                .priority => unit.priority,
+                .context => if (unit.context_window == 0) std.math.minInt(i64) else -@as(i64, @intCast(@min(unit.context_window, std.math.maxInt(i64)))),
+                .legacy => if (snap.channels.get(unit.channel_key)) |channel| channel.settings.priority else 0,
+            };
         }
 
         const now = self.clock.nowMs();
@@ -387,7 +400,7 @@ pub const Dispatcher = struct {
             if (!has_limits) {
                 const tiered = try self.highestTier(allocator, candidates, priorities, exclude, now);
                 defer allocator.free(tiered);
-                break :blk (try self.selector_slot.pick(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), exclude, sticky_channel_key, now, rng)) orelse
+                break :blk (try self.pickByKind(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), exclude, sticky_channel_key, now, rng)) orelse
                     return .{ .failure = self.allUnavailable(candidates, group, public_model, now) };
             }
 
@@ -431,6 +444,23 @@ pub const Dispatcher = struct {
             .retry_after_ms = minCooldownRemaining(self.health, candidates, now),
         } };
     }
+    fn pickByKind(
+        self: *Dispatcher,
+        allocator: Allocator,
+        units: []const *const RouteUnit,
+        health: health_mod.HealthTable,
+        exclude: []const []const u8,
+        sticky: ?[]const u8,
+        now: u64,
+        rng: std.Random,
+    ) Allocator.Error!?*const RouteUnit {
+        const kind = if (units.len > 0) units[0].selector else null;
+        if (kind) |selector_kind| return switch (selector_kind) {
+            .p2c => self.alias_p2c.pick(allocator, units, health, exclude, sticky, now, rng),
+            .weighted_random => self.alias_weighted_random.pick(allocator, units, health, exclude, sticky, now, rng),
+        };
+        return self.selector_slot.pick(allocator, units, health, exclude, sticky, now, rng);
+    }
 
     fn highestTier(
         self: *Dispatcher,
@@ -441,18 +471,11 @@ pub const Dispatcher = struct {
         now: u64,
     ) Allocator.Error![]*const RouteUnit {
         var ceiling: ?i64 = null;
-        var all_same = true;
         for (candidates, priorities) |unit, priority| {
             if (!eligible(self.health, unit, exclude, now)) continue;
-            if (ceiling == null) {
-                ceiling = priority;
-            } else if (ceiling.? != priority) {
-                all_same = false;
-                ceiling = @max(ceiling.?, priority);
-            }
+            ceiling = if (ceiling) |current| @max(current, priority) else priority;
         }
         const maximum = ceiling orelse return allocator.dupe(*const RouteUnit, candidates);
-        if (all_same) return allocator.dupe(*const RouteUnit, candidates);
         var out: std.ArrayListUnmanaged(*const RouteUnit) = .empty;
         errdefer out.deinit(allocator);
         for (candidates, priorities) |unit, priority| {
@@ -481,8 +504,7 @@ pub const Dispatcher = struct {
         while (true) {
             const tiered = try self.highestTier(allocator, candidates, priorities, refused.items, now);
             defer allocator.free(tiered);
-
-            const picked = (try self.selector_slot.pick(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), refused.items, sticky, now, rng)) orelse {
+            const picked = (try self.pickByKind(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), refused.items, sticky, now, rng)) orelse {
                 return if (refused_by_limit) .rate_limited else .no_candidate;
             };
 
@@ -1520,6 +1542,145 @@ pub const test_dispatch_tests_dispatch_filters = struct {
         const escalated = (try pickedKey(harness, a, &.{}, 10_001)) orelse return error.NoCandidate;
         try std_ct.testing.expectEqualStrings("ch-100k", escalated);
         try std_ct.testing.expect((try pickedKey(harness, a, &.{}, 100_001)) == null);
+    }
+    test "别名优先级层按路由优先级选择" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var high = try unit(a, "g", "m", "ch-high", 1);
+        high.layer_strategy = .priority;
+        high.selector = .weighted_random;
+        high.priority = 9;
+        var low = try unit(a, "g", "m", "ch-low", 100);
+        low.layer_strategy = .priority;
+        low.selector = .weighted_random;
+        low.priority = 1;
+        const units = [_]RouteUnitRecord{ high, low };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-high", .{}),
+            try channel(a, "ch-low", .{}),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, .{ .real = std_ct.testing.io });
+        defer harness.deinit();
+
+        const picked = try pickedKey(harness, a, &.{}, null);
+        try std_ct.testing.expectEqualStrings("ch-high", picked.?);
+    }
+
+    test "回退到其他别名分层后使用该层的选择器" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        var now: u64 = 1_000_000;
+        var high = try unit(a, "g", "m", "ch-high", 1);
+        high.layer_strategy = .priority;
+        high.selector = .weighted_random;
+        high.priority = 9;
+        var low_degraded = try unit(a, "g", "m", "ch-low-degraded", 1);
+        low_degraded.layer_strategy = .priority;
+        low_degraded.selector = .p2c;
+        low_degraded.priority = 1;
+        var low_healthy = try unit(a, "g", "m", "ch-low-healthy", 1);
+        low_healthy.layer_strategy = .priority;
+        low_healthy.selector = .p2c;
+        low_healthy.priority = 1;
+
+        const units = [_]RouteUnitRecord{ high, low_degraded, low_healthy };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-high", .{}),
+            try channel(a, "ch-low-degraded", .{}),
+            try channel(a, "ch-low-healthy", .{}),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, dispatch.Clock.fixed(&now));
+        defer harness.deinit();
+
+        for (0..12) |_| {
+            harness.health.record("ch-low-degraded", .init(.{ .failure = .retryable }, null, null));
+            now += 10_000;
+        }
+
+        var healthy_picks: usize = 0;
+        for (0..40) |_| {
+            const picked = try pickedKey(harness, a, &.{"ch-high"}, null) orelse return error.NoCandidate;
+            if (std_ct.mem.eql(u8, picked, "ch-low-healthy")) healthy_picks += 1;
+        }
+
+        try std_ct.testing.expect(healthy_picks >= 38);
+    }
+
+    test "限流拒绝后重新选择分层并使用回退层选择器" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        var now: u64 = 1_000_000;
+        var high = try unit(a, "g", "m", "ch-high-limited", 1);
+        high.layer_strategy = .priority;
+        high.selector = .weighted_random;
+        high.priority = 9;
+        var low_degraded = try unit(a, "g", "m", "ch-low-limited-degraded", 1);
+        low_degraded.layer_strategy = .priority;
+        low_degraded.selector = .p2c;
+        low_degraded.priority = 1;
+        var low_healthy = try unit(a, "g", "m", "ch-low-limited-healthy", 1);
+        low_healthy.layer_strategy = .priority;
+        low_healthy.selector = .p2c;
+        low_healthy.priority = 1;
+
+        const units = [_]RouteUnitRecord{ high, low_degraded, low_healthy };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-high-limited", .{}),
+            try channel(a, "ch-low-limited-degraded", .{}),
+            try channel(a, "ch-low-limited-healthy", .{}),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, dispatch.Clock.fixed(&now));
+        defer harness.deinit();
+
+        var limits: std_ct.StringHashMapUnmanaged(dispatch.RateLimitSpec) = .empty;
+        defer limits.deinit(a);
+        try limits.put(a, "ch-high-limited", .{ .requests = 1, .window_ms = 60_000 });
+        try harness.dispatcher.setLimits(&limits);
+
+        for (0..12) |_| {
+            harness.health.record("ch-low-limited-degraded", .init(.{ .failure = .retryable }, null, null));
+            now += 10_000;
+        }
+
+        const first = try pickedKey(harness, a, &.{}, null);
+        try std_ct.testing.expectEqualStrings("ch-high-limited", first.?);
+
+        var healthy_picks: usize = 0;
+        for (0..200) |_| {
+            const picked = try pickedKey(harness, a, &.{}, null) orelse return error.NoCandidate;
+            if (std_ct.mem.eql(u8, picked, "ch-low-limited-healthy")) healthy_picks += 1;
+        }
+
+        try std_ct.testing.expect(healthy_picks >= 130);
+    }
+
+    test "别名上下文层选择最小可容纳层" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var small = try unit(a, "g", "m", "ch-16k", 100);
+        small.layer_strategy = .context;
+        small.selector = .p2c;
+        small.context_window = 16_000;
+        var sufficient = try unit(a, "g", "m", "ch-64k", 1);
+        sufficient.layer_strategy = .context;
+        sufficient.selector = .p2c;
+        sufficient.context_window = 64_000;
+        const units = [_]RouteUnitRecord{ small, sufficient };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-16k", .{ .context_window = 128_000 }),
+            try channel(a, "ch-64k", .{ .context_window = 128_000 }),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, .{ .real = std_ct.testing.io });
+        defer harness.deinit();
+
+        const picked = try pickedKey(harness, a, &.{}, 32_000);
+        try std_ct.testing.expectEqualStrings("ch-64k", picked.?);
     }
 };
 
