@@ -155,7 +155,12 @@ pub const RouteUnitRecord = struct {
     key_index: u32,
     /// 实际发往上游的模型名，例如 "gpt-4o-2024-08-06"。
     upstream_model: []const u8,
-    /// 采样先验 = 本字段 / 同模型候选权重之和；0 = 零基线份额，只剩探索观测流量。
+    /// 线上层策略标签，空值对应旧目录。业务枚举由 dispatch 在消费边界解析。
+    layer_strategy: []const u8 = "",
+    /// 线上选择器标签，null 对应进程配置。可用策略集合由 dispatch 拥有。
+    selector: ?[]const u8 = null,
+    priority: i64 = 0,
+    context_window: u64 = 0,
     weight: u32,
     status: u8,
 
@@ -165,6 +170,8 @@ pub const RouteUnitRecord = struct {
         records.free(allocator, self.public_model);
         records.free(allocator, self.channel_key);
         records.free(allocator, self.upstream_model);
+        records.free(allocator, self.layer_strategy);
+        records.freeOpt(allocator, self.selector);
     }
 
     pub fn deepDupe(self: RouteUnitRecord, allocator: Allocator) Allocator.Error!RouteUnitRecord {
@@ -177,6 +184,8 @@ pub const RouteUnitRecord = struct {
             .upstream_model = "",
             .weight = self.weight,
             .status = self.status,
+            .priority = self.priority,
+            .context_window = self.context_window,
         };
         errdefer out.deinit(allocator);
 
@@ -184,6 +193,8 @@ pub const RouteUnitRecord = struct {
         out.public_model = try records.dupe(allocator, self.public_model);
         out.channel_key = try records.dupe(allocator, self.channel_key);
         out.upstream_model = try records.dupe(allocator, self.upstream_model);
+        out.layer_strategy = try records.dupe(allocator, self.layer_strategy);
+        out.selector = try records.dupeOpt(allocator, self.selector);
 
         return out;
     }
@@ -230,6 +241,24 @@ pub const RouteUnitRecord = struct {
         out.status = records.jsonGetInt(u8, object, "status") orelse
             return records.failOutcome(RouteUnitRecord, allocator, "field `status`: expected an integer", .{});
 
+        // records 只验证线上字段类型，策略取值和执行规则归 dispatch。
+        if (object.get("layerStrategy")) |raw| {
+            const text = switch (raw) {
+                .string => |inner| inner,
+                else => return records.failOutcome(RouteUnitRecord, allocator, "field `layerStrategy`: expected a string", .{}),
+            };
+            out.layer_strategy = try records.dupe(allocator, text);
+        }
+        out.priority = records.jsonGetInt(i64, object, "priority") orelse 0;
+        out.context_window = records.jsonGetInt(u64, object, "contextWindow") orelse 0;
+        if (object.get("selector")) |raw| {
+            out.selector = switch (raw) {
+                .null => null,
+                .string => |text| try records.dupe(allocator, text),
+                else => return records.failOutcome(RouteUnitRecord, allocator, "field `selector`: expected a string", .{}),
+            };
+        }
+
         out.group = try records.dupe(allocator, records.jsonGetString(object, "group") orelse
             return records.failOutcome(RouteUnitRecord, allocator, "field `group`: expected a string", .{}));
         out.public_model = try records.dupe(allocator, records.jsonGetString(object, "publicModel") orelse
@@ -265,6 +294,16 @@ pub const RouteUnitRecord = struct {
         try jw.write(self.weight);
         try jw.objectField("status");
         try jw.write(self.status);
+        try jw.objectField("layerStrategy");
+        try jw.write(if (self.layer_strategy.len == 0) "legacy" else self.layer_strategy);
+        if (self.selector) |selector| {
+            try jw.objectField("selector");
+            try jw.write(selector);
+        }
+        try jw.objectField("priority");
+        try jw.write(self.priority);
+        try jw.objectField("contextWindow");
+        try jw.write(self.context_window);
         try jw.endObject();
 
         return allocator.dupe(u8, out.written());
@@ -317,7 +356,70 @@ test "路由单元记录解码 camelCase json" {
             try std.testing.expectEqual(@as(u32, 2), unit.key_index);
             try std.testing.expectEqual(@as(u32, 10), unit.weight);
             try std.testing.expectEqualStrings("gpt-4o-2024-08-06", unit.upstream_model);
+            try std.testing.expectEqualStrings("", unit.layer_strategy);
+            try std.testing.expect(unit.selector == null);
         },
         .failure => return error.UnexpectedParseFailure,
     }
+}
+
+test "别名路由策略经路由单元序列化往返" {
+    const allocator = std.testing.allocator;
+    const text =
+        \\{"meta":{"key":"route-1","schemaVersion":4,"logicalVersion":1,"origin":"center","updatedAt":"2024-01-01T00:00:00Z"},
+        \\"group":"baseline","publicModel":"gpt-alias","channelKey":"channel-1","keyIndex":0,
+        \\"upstreamModel":"gpt-upstream","weight":7,"status":1,"layerStrategy":"priority",
+        \\"selector":"weighted_random","priority":12,"contextWindow":0}
+    ;
+    const parsed = try RouteUnitRecord.fromJson(allocator, text);
+    var route = switch (parsed) {
+        .value => |value| value,
+        .failure => return error.UnexpectedParseFailure,
+    };
+    defer route.deinit(allocator);
+
+    try std.testing.expectEqualStrings("priority", route.layer_strategy);
+    try std.testing.expectEqualStrings("weighted_random", route.selector.?);
+    try std.testing.expectEqual(@as(i64, 12), route.priority);
+    try std.testing.expectEqual(@as(u64, 0), route.context_window);
+
+    const serialized = try route.toJson(allocator);
+    defer allocator.free(serialized);
+    const roundtrip = try RouteUnitRecord.fromJson(allocator, serialized);
+    var copy = switch (roundtrip) {
+        .value => |value| value,
+        .failure => return error.UnexpectedParseFailure,
+    };
+    defer copy.deinit(allocator);
+    try std.testing.expectEqualStrings("priority", copy.layer_strategy);
+    try std.testing.expectEqualStrings("weighted_random", copy.selector.?);
+    try std.testing.expectEqual(@as(i64, 12), copy.priority);
+}
+
+const RoutingRecordTest = struct {
+    fn checkPolicyCopy(allocator: Allocator) !void {
+        const source: RouteUnitRecord = .{
+            .meta = .{ .key = "route", .schema_version = 4, .logical_version = 0, .origin = "test", .updated_at = .epoch },
+            .group = "default",
+            .public_model = "model",
+            .channel_key = "channel",
+            .key_index = 0,
+            .upstream_model = "upstream",
+            .layer_strategy = "context",
+            .selector = "p2c",
+            .weight = 1,
+            .status = 1,
+        };
+        const copy = try source.deepDupe(allocator);
+        defer copy.deinit(allocator);
+
+        try std.testing.expectEqualStrings(source.layer_strategy, copy.layer_strategy);
+        try std.testing.expectEqualStrings(source.selector.?, copy.selector.?);
+        try std.testing.expect(source.layer_strategy.ptr != copy.layer_strategy.ptr);
+        try std.testing.expect(source.selector.?.ptr != copy.selector.?.ptr);
+    }
+};
+
+test "策略标签深拷贝独立持有字符串且分配失败不泄漏" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, RoutingRecordTest.checkPolicyCopy, .{});
 }

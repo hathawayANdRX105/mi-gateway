@@ -34,7 +34,7 @@
     {
       "meta": {
         "key": "ch-demo-001",
-        "schemaVersion": 3,
+        "schemaVersion": 4,
         "logicalVersion": 1,
         "origin": "center",
         "updatedAt": "2026-12-01T00:00:00Z"
@@ -45,7 +45,11 @@
       "keyIndex": 0,
       "upstreamModel": "gpt-4o-mini",
       "weight": 1,
-      "status": 1
+      "status": 1,
+      "layerStrategy": "priority",
+      "selector": "weighted_random",
+      "priority": 5,
+      "contextWindow": 0
     }
   ],
   "users": [

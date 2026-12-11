@@ -32,6 +32,8 @@ pub const State = config.State;
 pub const Settle = config.Settle;
 pub const ResponseCacheTuning = config.ResponseCacheTuning;
 pub const RuntimeKnobs = config.RuntimeKnobs;
+pub const SelectorKind = config.SelectorKind;
+pub const validateRouteUnits = @import("gateway_dispatch").validateRouteUnits;
 pub const Gateway = plane.Gateway;
 pub const GatewayBuilder = builder.GatewayBuilder;
 pub const Shape = preset.Shape;
@@ -40,7 +42,6 @@ pub const gate_names = preset.gate_names;
 // ── 从共享核心重新导出的词汇表 ───────────────────────────────────────────
 pub const RetryPolicy = @import("gateway_core").RetryPolicy;
 pub const HealthSetting = @import("gateway_core").HealthSetting;
-pub const SelectorKind = @import("gateway_core").SelectorKind;
 pub const Timeouts = @import("gateway_core").Timeouts;
 pub const Snapshot = @import("gateway_core").Snapshot;
 pub const ChannelRecord = @import("gateway_core").ChannelRecord;

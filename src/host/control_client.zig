@@ -62,6 +62,8 @@ pub const Catalog = struct {
     /// 字符串后由 `wire` 统一释放原值。`wire` 的已移动切片会被缩短为空，
     /// 因此调用方随后的 `CatalogWire.deinit` 仍然安全。
     pub fn fromWire(allocator: Allocator, wire: *control_wire.CatalogWire) !Catalog {
+        try assembly.validateRouteUnits(wire.units);
+
         const snapshot = try allocator.create(assembly.Snapshot);
         snapshot.* = assembly.Snapshot.init(allocator);
         errdefer {
@@ -307,7 +309,10 @@ pub fn parseCatalog(allocator: Allocator, text: []const u8) !Catalog {
         .value => |wire| {
             var owned = wire;
             defer owned.deinit(allocator);
-            return Catalog.fromWire(allocator, &owned);
+            return Catalog.fromWire(allocator, &owned) catch |err| switch (err) {
+                error.InvalidLayerStrategy, error.InvalidSelectorKind => error.InvalidControlCatalog,
+                else => err,
+            };
         },
         .failure => |failure| {
             var failed = failure;
@@ -636,4 +641,23 @@ test "目录 json 解析为快照并可发布" {
     var parsed_hash: [32]u8 = undefined;
     _ = try std.fmt.hexToBytes(&parsed_hash, hash);
     try std.testing.expect(catalog.tokens.lookup(&parsed_hash) != null);
+}
+
+test "目录装载拒绝未知分层和选择器标签" {
+    const allocator = std.testing.allocator;
+    const prefix =
+        \\{"channels":[],"units":[{"meta":{"key":"route","schemaVersion":4,"logicalVersion":0,"origin":"test","updatedAt":"2024-01-01T00:00:00Z"},
+        \\"group":"default","publicModel":"model","channelKey":"channel","keyIndex":0,"upstreamModel":"upstream","weight":1,"status":1,
+    ;
+
+    for ([_][]const u8{
+        "\"layerStrategy\":\"unknown\"",
+        "\"layerStrategy\":\"priority\",\"selector\":\"unknown\"",
+    }) |fields| {
+        const suffix = "}],\"users\":[],\"tokens\":[],\"quotas\":[],\"prices\":[]}";
+        const text = try std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ prefix, fields, suffix });
+        defer allocator.free(text);
+
+        try std.testing.expectError(error.InvalidControlCatalog, parseCatalog(allocator, text));
+    }
 }

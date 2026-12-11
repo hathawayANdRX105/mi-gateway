@@ -112,39 +112,6 @@ pub const Snapshot = struct {
     }
 };
 
-/// 派发器选择层运行哪种调度策略。
-///
-/// 配置数据（线上形状 `{"kind":"p2c"}` / `{"kind":"weighted_random"}`），
-/// 由装配层解析成 `Selector` 实现。两种策略共享硬门（启用位、请求内排除、冷却）
-/// 与 sticky 先验加成契约；区别只在合格池中的选择方式：
-///
-/// - [`SelectorKind.P2c`] —— 按有效先验做 power-of-two-choices
-///   （weight × slow-start 斜坡 × sticky 加成），比较后验似然
-///   （延迟 × 健康 × 并发 × token × 吞吐）；默认。
-/// - [`SelectorKind.weighted_random`] —— 只按静态权重做加权随机（new-api 同层语义）：
-///   不做后验调整，衰减与恢复完全交给冷却/健康层。
-pub const SelectorKind = enum {
-    /// Power-of-two-choices（历史默认）。
-    p2c,
-    /// 在合格池中按静态权重加权随机。
-    weighted_random,
-
-    /// 线上字符串（snake_case）。
-    pub fn wireName(self: SelectorKind) []const u8 {
-        return switch (self) {
-            .p2c => "p2c",
-            .weighted_random => "weighted_random",
-        };
-    }
-
-    pub fn fromWire(text: []const u8) ?SelectorKind {
-        if (std.mem.eql(u8, text, "p2c")) return .p2c;
-        if (std.mem.eql(u8, text, "weighted_random")) return .weighted_random;
-
-        return null;
-    }
-};
-
 /// 重试策略参数。
 ///
 /// 只控制尝试预算；“哪些状态码可重试” 由转发层（`NormalizedError.retryable`）

@@ -14,6 +14,25 @@ const HealthTable = health_mod.HealthTable;
 const HealthSetting = gateway_core.health.HealthSetting;
 const ConcurrencyState = gateway_gate.concurrency.ConcurrencyState;
 
+/// 同层候选的选择方式，装配配置和别名路由共用同一策略集合。
+pub const SelectorKind = enum {
+    p2c,
+    weighted_random,
+
+    /// 将策略转换为控制契约或进程配置使用的标签。
+    pub fn wireName(self: SelectorKind) []const u8 {
+        return switch (self) {
+            .p2c => "p2c",
+            .weighted_random => "weighted_random",
+        };
+    }
+
+    /// 未识别的标签返回 null，由配置入口决定拒绝或默认策略。
+    pub fn fromWire(text: []const u8) ?SelectorKind {
+        return std.meta.stringToEnum(SelectorKind, text);
+    }
+};
+
 pub const likelihood_floor: f64 = 0.05;
 pub const initial_explore_rate: f64 = 0.005;
 pub const initial_sticky_boost: f64 = 4.0;

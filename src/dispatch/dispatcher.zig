@@ -7,6 +7,7 @@ const gateway_gate = @import("gateway_gate");
 const candidate_mod = @import("candidate.zig");
 const health_mod = @import("health.zig");
 const latency_digest = @import("latency_digest.zig");
+const layer = @import("layer.zig");
 const ratelimit = @import("ratelimit.zig");
 const selector_mod = @import("selector.zig");
 const token_budget = @import("token_budget.zig");
@@ -15,6 +16,9 @@ const Clock = @import("root.zig").Clock;
 const Allocator = std.mem.Allocator;
 const RouteUnit = gateway_core.RouteUnitRecord;
 const Snapshot = gateway_core.Snapshot;
+
+// 选择端口只暴露候选或领域拒绝，分配和目录策略错误继续走错误联合。
+const SelectionError = Allocator.Error || layer.ParseError;
 
 const RouteLookup = struct {
     group: []const u8,
@@ -54,18 +58,25 @@ fn DispatchAdapter(comptime T: type) type {
             min_context: ?u64,
         ) anyerror!SelectionOutcome {
             const self: *T = @ptrCast(@alignCast(context));
+
             return self.select(allocator, group, public_model, exclude, sticky_channel_key, min_context);
         }
+
         fn report(context: *anyopaque, unit_key: []const u8, attempt_report: health_mod.AttemptReport) void {
             const self: *T = @ptrCast(@alignCast(context));
+
             self.report(unit_key, attempt_report);
         }
+
         fn reportTps(context: *anyopaque, unit_key: []const u8, sample: health_mod.TpsSample) void {
             const self: *T = @ptrCast(@alignCast(context));
+
             self.reportTps(unit_key, sample);
         }
+
         fn channelName(context: *anyopaque, allocator: Allocator, channel_key: []const u8) Allocator.Error!?[]u8 {
             const self: *T = @ptrCast(@alignCast(context));
+
             return self.channelName(allocator, channel_key);
         }
     };
@@ -152,13 +163,18 @@ const SelectorSlot = union(enum) {
 pub const Dispatcher = struct {
     pub const SnapshotLease = gateway_core.gate.SharedSnapshot(Snapshot).Lease;
 
+    // 快照与健康状态跨请求共享，选择器由装配阶段注入依赖。
     allocator: Allocator,
     /// 目录快照槽：`setSnapshot` 整体替换，旧代在最后一个读者释放租约时回收。
     snapshots: *gateway_core.gate.SharedSnapshot(Snapshot),
     health: *health_mod.MemoryHealthTable,
     selector_slot: SelectorSlot,
+    alias_p2c: selector_mod.P2cSelector,
+    alias_weighted_random: selector_mod.WeightedRandom,
     concurrency: *gateway_gate.concurrency.ConcurrencyState,
     clock: Clock,
+
+    // 限流配置独立替换，计数窗口和 token 预算保留已有请求状态。
     limits: std.StringHashMapUnmanaged(ratelimit.RateLimitSpec) = .empty,
     limits_lock: gateway_core.gate.SpinLock = .{},
     rl: ratelimit.SlidingWindow,
@@ -177,6 +193,8 @@ pub const Dispatcher = struct {
             .snapshots = snapshotSlot(allocator, initial_snapshot),
             .health = health,
             .selector_slot = .{ .p2c = selector_mod.P2cSelector.init(concurrency, 2, selector_mod.initial_explore_rate) },
+            .alias_p2c = selector_mod.P2cSelector.init(concurrency, 2, selector_mod.initial_explore_rate),
+            .alias_weighted_random = selector_mod.WeightedRandom.init(selector_mod.initial_sticky_boost),
             .concurrency = concurrency,
             .clock = .{ .real = io },
             .rl = ratelimit.SlidingWindow.init(allocator, io),
@@ -208,7 +226,9 @@ pub const Dispatcher = struct {
 
     pub fn deinit(self: *Dispatcher) void {
         self.snapshots.deinit();
+
         var iterator = self.limits.iterator();
+
         while (iterator.next()) |entry| self.allocator.free(entry.key_ptr.*);
         self.limits.deinit(self.allocator);
         self.rl.deinit();
@@ -227,6 +247,7 @@ pub const Dispatcher = struct {
             .p2c => |*selector| _ = selector.withToken(token),
             .custom => {},
         }
+        _ = self.alias_p2c.withToken(token);
         self.token = token;
         return self;
     }
@@ -236,6 +257,7 @@ pub const Dispatcher = struct {
             .p2c => |*selector| _ = selector.withLatencyDigest(digest),
             .custom => {},
         }
+        _ = self.alias_p2c.withLatencyDigest(digest);
         return self;
     }
 
@@ -244,6 +266,8 @@ pub const Dispatcher = struct {
             .p2c => |*selector| _ = selector.withStickyBoost(boost),
             .custom => {},
         }
+        _ = self.alias_p2c.withStickyBoost(boost);
+        self.alias_weighted_random = selector_mod.WeightedRandom.init(boost);
         return self;
     }
 
@@ -263,9 +287,13 @@ pub const Dispatcher = struct {
     ///
     /// `new_snapshot` 必须由与本派发器相同的分配器分配：目录加载器与派发器共享
     /// 进程级长寿命分配器。
-    pub fn setSnapshot(self: *Dispatcher, new_snapshot: *Snapshot) Allocator.Error!void {
+    pub fn setSnapshot(self: *Dispatcher, new_snapshot: *Snapshot) SelectionError!void {
+        // 策略校验先于实时表注册和快照发布，失败时仍由调用方持有新目录。
+        try layer.validateUnits(new_snapshot.units.items);
+
         const boxed = try self.snapshots.reserve();
         errdefer self.snapshots.discard(boxed);
+
         try registerChannelLimits(self.concurrency, new_snapshot);
         if (self.token) |token| try registerTokenBudgets(token, new_snapshot);
 
@@ -349,49 +377,54 @@ pub const Dispatcher = struct {
             candidates = fallbacks;
         }
 
-        // 只把状态启用且上下文容量足够的单元交给选择器。
+        // 过滤与排序键同时生成，每个候选只在这一层解析一次策略标签。
         var filtered: std.ArrayListUnmanaged(*const RouteUnit) = .empty;
         defer filtered.deinit(allocator);
+        var priorities: std.ArrayListUnmanaged(i64) = .empty;
+        defer priorities.deinit(allocator);
 
         for (candidates) |unit| {
             const channel = snap.channels.getPtr(unit.channel_key) orelse continue;
+
             if (channel.status != gateway_core.status_enabled) continue;
+
+            const policy = try layer.RoutePolicy.fromUnit(unit);
+
             if (min_context) |need| {
-                const window = channel.settings.context_window;
-                if (window != 0 and window < need) continue;
+                const channel_window = channel.settings.context_window;
+                const layer_window = policy.contextWindow(unit);
+
+                if ((channel_window != 0 and channel_window < need) or (layer_window != 0 and layer_window < need)) continue;
             }
+
             try filtered.append(allocator, unit);
+            try priorities.append(allocator, policy.priority(unit, channel));
         }
 
-        const filtered_candidates = try filtered.toOwnedSlice(allocator);
-        defer allocator.free(filtered_candidates);
-        candidates = filtered_candidates;
+        candidates = filtered.items;
 
-        const priorities = try allocator.alloc(i64, candidates.len);
-        defer allocator.free(priorities);
-
-        for (candidates, priorities) |unit, *priority| {
-            priority.* = if (snap.channels.get(unit.channel_key)) |channel| channel.settings.priority else 0;
-        }
-
+        // 请求各自持有 PRNG，只有种子递增需要原子操作。
         const now = self.clock.nowMs();
         const seed = self.next_seed.fetchAdd(0x9e3779b97f4a7c15, .monotonic) ^ now;
         var prng = std.Random.DefaultPrng.init(seed);
         const rng = prng.random();
 
+        // 无限流配置只选择一轮，有配置时把拒绝的单元排除后重新选择层。
         const unit = blk: {
             self.limits_lock.lock();
             const has_limits = self.limits.count() != 0;
             self.limits_lock.unlock();
 
             if (!has_limits) {
-                const tiered = try self.highestTier(allocator, candidates, priorities, exclude, now);
+                const tiered = try self.highestTier(allocator, candidates, priorities.items, exclude, now);
                 defer allocator.free(tiered);
-                break :blk (try self.selector_slot.pick(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), exclude, sticky_channel_key, now, rng)) orelse
+
+                break :blk (try self.pickByKind(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), exclude, sticky_channel_key, now, rng)) orelse
                     return .{ .failure = self.allUnavailable(candidates, group, public_model, now) };
             }
 
-            const limited = try self.pickWithinLimits(allocator, candidates, priorities, exclude, sticky_channel_key, now, rng);
+            const limited = try self.pickWithinLimits(allocator, candidates, priorities.items, exclude, sticky_channel_key, now, rng);
+
             switch (limited) {
                 .unit => |picked| break :blk picked,
                 .rate_limited => return .{ .failure = .{ .rate_limited = .{ .group = group, .model = public_model } } },
@@ -399,6 +432,7 @@ pub const Dispatcher = struct {
             }
         };
 
+        // 只在候选确定后复制转发字段，返回值不再借用快照。
         const channel = snap.channels.getPtr(unit.channel_key) orelse
             return .{ .failure = self.allUnavailable(candidates, group, public_model, now) };
 
@@ -419,8 +453,10 @@ pub const Dispatcher = struct {
     pub fn channelName(self: *Dispatcher, allocator: Allocator, channel_key: []const u8) Allocator.Error!?[]u8 {
         const snapshot_lease = self.snapshots.tryAcquire() orelse return null;
         defer snapshot_lease.release();
+
         const snap = snapshot_lease.value;
         const channel = snap.channels.get(channel_key) orelse return null;
+
         return try allocator.dupe(u8, channel.name);
     }
 
@@ -432,6 +468,27 @@ pub const Dispatcher = struct {
         } };
     }
 
+    // 必须先选层再读取 selector，限流或健康回退会切换到不同层的选择器。
+    fn pickByKind(
+        self: *Dispatcher,
+        allocator: Allocator,
+        units: []const *const RouteUnit,
+        health: health_mod.HealthTable,
+        exclude: []const []const u8,
+        sticky: ?[]const u8,
+        now: u64,
+        rng: std.Random,
+    ) SelectionError!?*const RouteUnit {
+        const kind = if (units.len > 0) (try layer.RoutePolicy.fromUnit(units[0])).selector else null;
+
+        if (kind) |selector_kind| return switch (selector_kind) {
+            .p2c => self.alias_p2c.pick(allocator, units, health, exclude, sticky, now, rng),
+            .weighted_random => self.alias_weighted_random.pick(allocator, units, health, exclude, sticky, now, rng),
+        };
+
+        return self.selector_slot.pick(allocator, units, health, exclude, sticky, now, rng);
+    }
+
     fn highestTier(
         self: *Dispatcher,
         allocator: Allocator,
@@ -441,23 +498,20 @@ pub const Dispatcher = struct {
         now: u64,
     ) Allocator.Error![]*const RouteUnit {
         var ceiling: ?i64 = null;
-        var all_same = true;
+
         for (candidates, priorities) |unit, priority| {
             if (!eligible(self.health, unit, exclude, now)) continue;
-            if (ceiling == null) {
-                ceiling = priority;
-            } else if (ceiling.? != priority) {
-                all_same = false;
-                ceiling = @max(ceiling.?, priority);
-            }
+
+            ceiling = if (ceiling) |current| @max(current, priority) else priority;
         }
         const maximum = ceiling orelse return allocator.dupe(*const RouteUnit, candidates);
-        if (all_same) return allocator.dupe(*const RouteUnit, candidates);
         var out: std.ArrayListUnmanaged(*const RouteUnit) = .empty;
         errdefer out.deinit(allocator);
+
         for (candidates, priorities) |unit, priority| {
             if (priority == maximum and eligible(self.health, unit, exclude, now)) try out.append(allocator, unit);
         }
+
         return out.toOwnedSlice(allocator);
     }
 
@@ -472,17 +526,18 @@ pub const Dispatcher = struct {
         sticky: ?[]const u8,
         now: u64,
         rng: std.Random,
-    ) Allocator.Error!Limited {
+    ) SelectionError!Limited {
         var refused: std.ArrayListUnmanaged([]const u8) = .empty;
         defer refused.deinit(allocator);
         try refused.appendSlice(allocator, exclude);
 
         var refused_by_limit = false;
+
         while (true) {
             const tiered = try self.highestTier(allocator, candidates, priorities, refused.items, now);
             defer allocator.free(tiered);
 
-            const picked = (try self.selector_slot.pick(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), refused.items, sticky, now, rng)) orelse {
+            const picked = (try self.pickByKind(allocator, tiered, health_mod.HealthTable.from(health_mod.MemoryHealthTable, self.health), refused.items, sticky, now, rng)) orelse {
                 return if (refused_by_limit) .rate_limited else .no_candidate;
             };
 
@@ -1314,7 +1369,7 @@ pub const test_dispatch_tests_dispatch_filters = struct {
         fn init(
             a: Allocator,
             snapshot: *dispatch.Snapshot,
-            kind: gateway_core_ct.SelectorKind,
+            kind: dispatch.SelectorKind,
             clock: dispatch.Clock,
         ) !*Harness {
             const self = try a.create(Harness);
@@ -1383,7 +1438,7 @@ pub const test_dispatch_tests_dispatch_filters = struct {
 
         // ch-hi：优先级 10，权重 1；ch-lo：优先级 0，权重 100 —— 权重
         // 不能跨层。
-        for ([_]gateway_core_ct.SelectorKind{ .p2c, .weighted_random }) |kind| {
+        for ([_]dispatch.SelectorKind{ .p2c, .weighted_random }) |kind| {
             const units_copy = [_]RouteUnitRecord{
                 try unit(a, "g", "m", "ch-hi", 1),
                 try unit(a, "g", "m", "ch-lo", 100),
@@ -1469,7 +1524,7 @@ pub const test_dispatch_tests_dispatch_filters = struct {
         // ch-tiny：窗口 1000；ch-big：窗口 100_000。请求需要 50_000。
         const required: ?u64 = 50_000;
 
-        for ([_]gateway_core_ct.SelectorKind{ .p2c, .weighted_random }) |kind| {
+        for ([_]dispatch.SelectorKind{ .p2c, .weighted_random }) |kind| {
             const units_copy = [_]RouteUnitRecord{
                 try unit(a, "g", "m", "ch-tiny", 100),
                 try unit(a, "g", "m", "ch-big", 1),
@@ -1572,6 +1627,145 @@ pub const test_dispatch_tests_dispatch_filters = struct {
         const escalated = (try pickedKey(harness, a, &.{}, 10_001)) orelse return error.NoCandidate;
         try std_ct.testing.expectEqualStrings("ch-100k", escalated);
         try std_ct.testing.expect((try pickedKey(harness, a, &.{}, 100_001)) == null);
+    }
+    test "别名优先级层按路由优先级选择" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var high = try unit(a, "g", "m", "ch-high", 1);
+        high.layer_strategy = try a.dupe(u8, "priority");
+        high.selector = try a.dupe(u8, "weighted_random");
+        high.priority = 9;
+        var low = try unit(a, "g", "m", "ch-low", 100);
+        low.layer_strategy = try a.dupe(u8, "priority");
+        low.selector = try a.dupe(u8, "weighted_random");
+        low.priority = 1;
+        const units = [_]RouteUnitRecord{ high, low };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-high", .{}),
+            try channel(a, "ch-low", .{}),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, .{ .real = std_ct.testing.io });
+        defer harness.deinit();
+
+        const picked = try pickedKey(harness, a, &.{}, null);
+        try std_ct.testing.expectEqualStrings("ch-high", picked.?);
+    }
+
+    test "回退到其他别名分层后使用该层的选择器" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        var now: u64 = 1_000_000;
+        var high = try unit(a, "g", "m", "ch-high", 1);
+        high.layer_strategy = try a.dupe(u8, "priority");
+        high.selector = try a.dupe(u8, "weighted_random");
+        high.priority = 9;
+        var low_degraded = try unit(a, "g", "m", "ch-low-degraded", 1);
+        low_degraded.layer_strategy = try a.dupe(u8, "priority");
+        low_degraded.selector = try a.dupe(u8, "p2c");
+        low_degraded.priority = 1;
+        var low_healthy = try unit(a, "g", "m", "ch-low-healthy", 1);
+        low_healthy.layer_strategy = try a.dupe(u8, "priority");
+        low_healthy.selector = try a.dupe(u8, "p2c");
+        low_healthy.priority = 1;
+
+        const units = [_]RouteUnitRecord{ high, low_degraded, low_healthy };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-high", .{}),
+            try channel(a, "ch-low-degraded", .{}),
+            try channel(a, "ch-low-healthy", .{}),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, dispatch.Clock.fixed(&now));
+        defer harness.deinit();
+
+        for (0..12) |_| {
+            harness.health.record("ch-low-degraded", .init(.{ .failure = .retryable }, null, null));
+            now += 10_000;
+        }
+
+        var healthy_picks: usize = 0;
+        for (0..40) |_| {
+            const picked = try pickedKey(harness, a, &.{"ch-high"}, null) orelse return error.NoCandidate;
+            if (std_ct.mem.eql(u8, picked, "ch-low-healthy")) healthy_picks += 1;
+        }
+
+        try std_ct.testing.expect(healthy_picks >= 38);
+    }
+
+    test "限流拒绝后重新选择分层并使用回退层选择器" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+
+        var now: u64 = 1_000_000;
+        var high = try unit(a, "g", "m", "ch-high-limited", 1);
+        high.layer_strategy = try a.dupe(u8, "priority");
+        high.selector = try a.dupe(u8, "weighted_random");
+        high.priority = 9;
+        var low_degraded = try unit(a, "g", "m", "ch-low-limited-degraded", 1);
+        low_degraded.layer_strategy = try a.dupe(u8, "priority");
+        low_degraded.selector = try a.dupe(u8, "p2c");
+        low_degraded.priority = 1;
+        var low_healthy = try unit(a, "g", "m", "ch-low-limited-healthy", 1);
+        low_healthy.layer_strategy = try a.dupe(u8, "priority");
+        low_healthy.selector = try a.dupe(u8, "p2c");
+        low_healthy.priority = 1;
+
+        const units = [_]RouteUnitRecord{ high, low_degraded, low_healthy };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-high-limited", .{}),
+            try channel(a, "ch-low-limited-degraded", .{}),
+            try channel(a, "ch-low-limited-healthy", .{}),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, dispatch.Clock.fixed(&now));
+        defer harness.deinit();
+
+        var limits: std_ct.StringHashMapUnmanaged(dispatch.RateLimitSpec) = .empty;
+        defer limits.deinit(a);
+        try limits.put(a, "ch-high-limited", .{ .requests = 1, .window_ms = 60_000 });
+        try harness.dispatcher.setLimits(&limits);
+
+        for (0..12) |_| {
+            harness.health.record("ch-low-limited-degraded", .init(.{ .failure = .retryable }, null, null));
+            now += 10_000;
+        }
+
+        const first = try pickedKey(harness, a, &.{}, null);
+        try std_ct.testing.expectEqualStrings("ch-high-limited", first.?);
+
+        var healthy_picks: usize = 0;
+        for (0..200) |_| {
+            const picked = try pickedKey(harness, a, &.{}, null) orelse return error.NoCandidate;
+            if (std_ct.mem.eql(u8, picked, "ch-low-limited-healthy")) healthy_picks += 1;
+        }
+
+        try std_ct.testing.expect(healthy_picks >= 130);
+    }
+
+    test "别名上下文层选择最小可容纳层" {
+        var arena = std_ct.heap.ArenaAllocator.init(std_ct.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var small = try unit(a, "g", "m", "ch-16k", 100);
+        small.layer_strategy = try a.dupe(u8, "context");
+        small.selector = try a.dupe(u8, "p2c");
+        small.context_window = 16_000;
+        var sufficient = try unit(a, "g", "m", "ch-64k", 1);
+        sufficient.layer_strategy = try a.dupe(u8, "context");
+        sufficient.selector = try a.dupe(u8, "p2c");
+        sufficient.context_window = 64_000;
+        const units = [_]RouteUnitRecord{ small, sufficient };
+        const channels = [_]ChannelRecord{
+            try channel(a, "ch-16k", .{ .context_window = 128_000 }),
+            try channel(a, "ch-64k", .{ .context_window = 128_000 }),
+        };
+        var harness = try Harness.init(a, try snapshotWith(a, &units, &channels), .weighted_random, .{ .real = std_ct.testing.io });
+        defer harness.deinit();
+
+        const picked = try pickedKey(harness, a, &.{}, 32_000);
+        try std_ct.testing.expectEqualStrings("ch-64k", picked.?);
     }
 };
 
