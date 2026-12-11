@@ -5,6 +5,7 @@
 //! - [`dispatcher`]：从目录快照选出可转发的候选，并维护
 //!   健康表 / 限流 / token 预算的注册；
 //! - [`selector`]：P2C（先验采样 + 后验比较）与加权随机两种策略；
+//! - [`layer`]：目录策略标签的解析、上下文层边界与优先顺序；
 //! - [`health`]：结果分类、EWMA 分数、冷却阶梯、慢启动斜坡、tps EMA；
 //! - [`retry`]：一次请求的 failover 状态机（排除集 + 尝试/时间预算）；
 //! - [`stage`]：`DispatchStage` —— 把选择结果写进流水线 `RequestCtx`；
@@ -28,6 +29,7 @@ pub const candidate = @import("candidate.zig");
 pub const dispatcher = @import("dispatcher.zig");
 pub const health = @import("health.zig");
 pub const latency_digest = @import("latency_digest.zig");
+pub const layer = @import("layer.zig");
 pub const ratelimit = @import("ratelimit.zig");
 pub const retry = @import("retry.zig");
 pub const selector = @import("selector.zig");
@@ -76,6 +78,8 @@ pub const initial_explore_rate = selector.initial_explore_rate;
 pub const initial_sticky_boost = selector.initial_sticky_boost;
 pub const P2cSelector = selector.P2cSelector;
 pub const Selector = selector.Selector;
+pub const SelectorKind = selector.SelectorKind;
+pub const validateRouteUnits = layer.validateUnits;
 pub const WeightedRandom = selector.WeightedRandom;
 pub const clampStickyBoost = selector.clampStickyBoost;
 
@@ -139,6 +143,7 @@ pub fn realNowMs(io: std.Io) u64 {
 }
 
 test {
+    _ = layer;
     std.testing.refAllDecls(@This());
 
     // 就地测试容器（嵌套 struct 内的 test 声明只有引用容器才会运行）：

@@ -112,9 +112,6 @@ pub const Snapshot = struct {
     }
 };
 
-pub const SelectorKind = records.routing.SelectorKind;
-pub const LayerStrategy = records.routing.LayerStrategy;
-
 /// 重试策略参数。
 ///
 /// 只控制尝试预算；“哪些状态码可重试” 由转发层（`NormalizedError.retryable`）

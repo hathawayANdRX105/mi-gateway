@@ -4,6 +4,7 @@
 const std = @import("std");
 const gateway_core = @import("gateway_core");
 const gateway_pipeline = @import("gateway_pipeline");
+const layer = @import("layer.zig");
 
 pub const status_enabled = gateway_core.status_enabled;
 pub const Candidate = gateway_pipeline.SelectedRoute;
@@ -13,6 +14,7 @@ pub fn resolveCandidate(
     unit: *const gateway_core.RouteUnitRecord,
     channel: *const gateway_core.ChannelRecord,
 ) std.mem.Allocator.Error!?Candidate {
+    const policy = layer.RoutePolicy.fromUnit(unit) catch return null;
     const key = for (channel.keys) |channel_key| {
         if (channel_key.index == unit.key_index) break channel_key;
     } else return null;
@@ -33,7 +35,7 @@ pub fn resolveCandidate(
     candidate.upstream_model = try allocator.dupe(u8, unit.upstream_model);
     candidate.provider_type = try allocator.dupe(u8, channel.provider_type);
     candidate.settings = try channel.settings.deepDupe(allocator);
-    if (unit.layer_strategy == .context and unit.context_window != 0) {
+    if (policy.contextWindow(unit) != 0) {
         const channel_window = channel.settings.context_window;
         candidate.settings.context_window = if (channel_window == 0)
             unit.context_window
