@@ -283,8 +283,6 @@ pub const test_dispatch_tests_concurrency = struct {
     pub fn snapshotOne(a: std_ct.mem.Allocator, group: []const u8, model: []const u8) !*dispatch.Snapshot {
         const snapshot = try emptySnapshot(a);
         const channel = try a.create(gateway_core_ct.ChannelRecord);
-        const groups = try a.alloc([]const u8, 1);
-        groups[0] = try a.dupe(u8, group);
         channel.* = .{
             .meta = .{
                 .key = try a.dupe(u8, "channel-1"),
@@ -299,7 +297,6 @@ pub const test_dispatch_tests_concurrency = struct {
             .keys = try a.alloc(gateway_core_ct.ChannelKey, 1),
             .max_concurrency = 0,
             .status = 1,
-            .groups = groups,
             .settings = .{},
         };
         channel.keys[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-upstream"), .rpm_limit = 0 };
@@ -369,8 +366,6 @@ pub const test_dispatch_tests_ratelimit = struct {
     pub fn snapshotOne(a: std_ct.mem.Allocator, group: []const u8, model: []const u8) !*dispatch.Snapshot {
         const snapshot = try emptySnapshot(a);
         const channel = try a.create(gateway_core_ct.ChannelRecord);
-        const groups = try a.alloc([]const u8, 1);
-        groups[0] = try a.dupe(u8, group);
         channel.* = .{
             .meta = .{
                 .key = try a.dupe(u8, "channel-1"),
@@ -385,7 +380,6 @@ pub const test_dispatch_tests_ratelimit = struct {
             .keys = try a.alloc(gateway_core_ct.ChannelKey, 1),
             .max_concurrency = 0,
             .status = 1,
-            .groups = groups,
             .settings = .{},
         };
         channel.keys[0] = .{ .index = 0, .secret = try a.dupe(u8, "sk-upstream"), .rpm_limit = 0 };
